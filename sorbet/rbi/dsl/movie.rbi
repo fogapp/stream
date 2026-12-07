@@ -598,9 +598,6 @@ class Movie
     def merge(*args, &blk); end
 
     sig { params(args: T.untyped, blk: T.untyped).returns(PrivateAssociationRelation) }
-    def nearest_neighbors(*args, &blk); end
-
-    sig { params(args: T.untyped, blk: T.untyped).returns(PrivateAssociationRelation) }
     def needing_match(*args, &blk); end
 
     sig { params(args: T.untyped, blk: T.untyped).returns(PrivateAssociationRelation) }
@@ -862,51 +859,6 @@ class Movie
 
     sig { void }
     def embedded_at_will_change!; end
-
-    sig { returns(T.untyped) }
-    def embedding; end
-
-    sig { params(value: T.untyped).returns(T.untyped) }
-    def embedding=(value); end
-
-    sig { returns(T::Boolean) }
-    def embedding?; end
-
-    sig { returns(T.untyped) }
-    def embedding_before_last_save; end
-
-    sig { returns(T.untyped) }
-    def embedding_before_type_cast; end
-
-    sig { returns(T::Boolean) }
-    def embedding_came_from_user?; end
-
-    sig { returns(T.nilable([T.untyped, T.untyped])) }
-    def embedding_change; end
-
-    sig { returns(T.nilable([T.untyped, T.untyped])) }
-    def embedding_change_to_be_saved; end
-
-    sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
-    def embedding_changed?(from: T.unsafe(nil), to: T.unsafe(nil)); end
-
-    sig { returns(T.untyped) }
-    def embedding_in_database; end
-
-    sig { returns(T.nilable([T.untyped, T.untyped])) }
-    def embedding_previous_change; end
-
-    sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
-    def embedding_previously_changed?(from: T.unsafe(nil), to: T.unsafe(nil)); end
-
-    sig { returns(T.untyped) }
-    def embedding_previously_was; end
-
-    sig { returns(T.untyped) }
-    def embedding_was; end
-
-    sig { void }
-    def embedding_will_change!; end
 
     sig { returns(T::Array[::String]) }
     def genres; end
@@ -1821,9 +1773,6 @@ class Movie
     def restore_embedded_at!; end
 
     sig { void }
-    def restore_embedding!; end
-
-    sig { void }
     def restore_genres!; end
 
     sig { void }
@@ -1987,12 +1936,6 @@ class Movie
 
     sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
     def saved_change_to_embedded_at?(from: T.unsafe(nil), to: T.unsafe(nil)); end
-
-    sig { returns(T.nilable([T.untyped, T.untyped])) }
-    def saved_change_to_embedding; end
-
-    sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
-    def saved_change_to_embedding?(from: T.unsafe(nil), to: T.unsafe(nil)); end
 
     sig { returns(T.nilable([T::Array[::String], T::Array[::String]])) }
     def saved_change_to_genres; end
@@ -2649,9 +2592,6 @@ class Movie
     def will_save_change_to_embedded_at?(from: T.unsafe(nil), to: T.unsafe(nil)); end
 
     sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
-    def will_save_change_to_embedding?(from: T.unsafe(nil), to: T.unsafe(nil)); end
-
-    sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
     def will_save_change_to_genres?(from: T.unsafe(nil), to: T.unsafe(nil)); end
 
     sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
@@ -2862,9 +2802,6 @@ class Movie
 
     sig { params(args: T.untyped, blk: T.untyped).returns(PrivateRelation) }
     def merge(*args, &blk); end
-
-    sig { params(args: T.untyped, blk: T.untyped).returns(PrivateRelation) }
-    def nearest_neighbors(*args, &blk); end
 
     sig { params(args: T.untyped, blk: T.untyped).returns(PrivateRelation) }
     def needing_match(*args, &blk); end

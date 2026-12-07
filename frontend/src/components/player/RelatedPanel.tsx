@@ -61,7 +61,7 @@ export function RelatedPanel({
             (related.data?.title ?? "Related")
           )}
         </h2>
-        <IconButton label="Close related" onClick={onClose}>
+        <IconButton label="Close related" tooltip={false} onClick={onClose}>
           <X className="h-4 w-4" aria-hidden />
         </IconButton>
       </div>

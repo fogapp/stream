@@ -53,6 +53,8 @@ class MediaController < ActionController::API
     end
   rescue Playback::Segments::Abandoned, Playback::Segments::Ended => e
     let_go(e)
+  rescue Playback::Segments::Crowded
+    crowded
   rescue Playback::Segments::Unavailable => e
     unavailable(e)
   end
@@ -70,6 +72,8 @@ class MediaController < ActionController::API
     end
   rescue Playback::Segments::Abandoned, Playback::Segments::Ended => e
     let_go(e)
+  rescue Playback::Segments::Crowded
+    crowded
   rescue Playback::Segments::Unavailable => e
     unavailable(e)
   end
@@ -150,8 +154,9 @@ class MediaController < ActionController::API
     Playback::LiveCache.want!(key)
     touch
     Playback::Signal.relay(session!.id)
-    outcome = Playback::Wait.until(LIVE_WAIT, every: 0.2, gone: -> { client_gone? }) { Playback::LiveCache.ready?(key) }
+    outcome, was_crowded = live_wait(key)
     return let_go(Playback::Segments::Abandoned.new) if outcome == Playback::Wait::Outcome::Abandoned
+    return crowded if outcome == Playback::Wait::Outcome::TimedOut && was_crowded
 
     if outcome == Playback::Wait::Outcome::TimedOut
       status = Playback::LiveCache.status(key)
@@ -202,6 +207,41 @@ class MediaController < ActionController::API
 
   private
 
+  # Waits for a starting relay's first segment: at once when it's there,
+  # otherwise as long as the process can spare a thread (Waiters).
+  sig { params(key: String).returns([ Playback::Wait::Outcome, T::Boolean ]) }
+  def live_wait(key)
+    return [ Playback::Wait::Outcome::Done, false ] if Playback::LiveCache.ready?(key)
+
+    Playback::Waiters.hold(LIVE_WAIT) do |allowed, crowded|
+      [ Playback::Wait.until(allowed, every: 0.2, gone: -> { client_gone? }) { Playback::LiveCache.ready?(key) }, crowded ]
+    end
+  end
+
+  # Too many threads here are waiting on the transcoder (Waiters): asked
+  # again in a moment. Nothing went wrong, so nothing is recorded.
+  sig { void }
+  def crowded
+    response.headers["Retry-After"] = Playback::Waiters::RETRY_AFTER.to_s
+    render plain: "Busy: ask again in a moment", status: :service_unavailable
+  end
+
+  # Bookkeeping that needn't hold up the bytes: written once the response
+  # is on its way (Puma's rack.after_reply), still on this thread and
+  # inside this request's executor. Where there's no such hook (a test
+  # request), at once.
+  sig { params(block: T.proc.void).void }
+  def after_reply(&block)
+    hooks = request.env["rack.after_reply"]
+    return block.call unless hooks.respond_to?(:<<)
+
+    hooks << lambda do
+      block.call
+    rescue StandardError => e
+      Rails.error.report(e, handled: true, source: "media")
+    end
+  end
+
   sig { void }
   def set_session
     @session = T.let(Playback::StreamToken.verify(params[:token].to_s), T.nilable(PlaybackSession))
@@ -238,7 +278,10 @@ class MediaController < ActionController::API
     if later
       Playback::BytesSent.add(session!.id, bytes)
     else
-      PlaybackSession.update_counters(session!.id, bytes_sent: bytes) # rubocop:disable Rails/SkipsModelValidations
+      # A seek in a file played directly is a request of its own: its
+      # count is written after the bytes are on their way.
+      session_id = session!.id
+      after_reply { PlaybackSession.update_counters(session_id, bytes_sent: bytes) } # rubocop:disable Rails/SkipsModelValidations
     end
   rescue SystemCallError
     nil
@@ -248,10 +291,11 @@ class MediaController < ActionController::API
   # this stream doesn't have.
   sig { returns(T.nilable(Integer)) }
   def variant
-    index = params[:variant].to_i
-    return 0 if index.zero?
+    # Asked twice a request; a smaller version's ladder is worked out once.
+    return @variant if defined?(@variant)
 
-    Playback::Variants.find(session!, index) ? index : nil
+    index = params[:variant].to_i
+    @variant = T.let(index.zero? || Playback::Variants.find(session!, index) ? index : nil, T.nilable(Integer))
   end
 
   # The optimized version the decision chose, from the cache volume.
@@ -270,8 +314,13 @@ class MediaController < ActionController::API
     seen = session!.last_seen_at
     return unless seen.nil? || seen < SEEN_EVERY.ago
 
-    session!.update_columns(last_seen_at: Time.current) # rubocop:disable Rails/SkipsModelValidations
-    Playback::BytesSent.flush(session!.id)
+    # Written once the response is on its way, off the way to the bytes.
+    now = Time.current
+    session_id = session!.id
+    after_reply do
+      PlaybackSession.unscoped.where(id: session_id).update_all(last_seen_at: now) # rubocop:disable Rails/SkipsModelValidations
+      Playback::BytesSent.flush(session_id)
+    end
   end
 
   # A stream's init and segments never change under their path, which is

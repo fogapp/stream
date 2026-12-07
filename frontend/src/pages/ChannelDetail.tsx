@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useParams, useSearchParams } from "react-router-dom";
 import { Bell, BellRing, ExternalLink, UserRound } from "lucide-react";
 import { api } from "@/api/client";
@@ -12,9 +12,10 @@ import { ChannelTracking } from "@/components/youtube/ChannelTracking";
 import { LinkChannel } from "@/components/youtube/LinkChannel";
 import { useAuth } from "@/hooks/useAuth";
 import { Button } from "@/components/ui/Button";
-import { EmptyState, QueryState } from "@/components/ui/PageState";
+import { EmptyState, ErrorState, LoadingState, QueryState } from "@/components/ui/PageState";
+import { LoadMore } from "@/components/ui/LoadMore";
 import { Segmented } from "@/components/ui/Segmented";
-import type { ChannelDetail as Channel } from "@/types";
+import type { ChannelDetail as Channel, VideoCard } from "@/types";
 
 const SORTS = [
   { key: "newest", label: "Newest" },
@@ -38,9 +39,8 @@ export function ChannelDetail() {
   const { user } = useAuth();
   const admin = user?.role === "admin";
   const channel = useQuery({
-    queryKey: keys.channels.detail(id, { sort, unwatched }),
-    queryFn: ({ signal }) => api.get<Channel>(`/channels/${id}?sort=${sort}${unwatched ? "&unwatched=true" : ""}&per=200`, { signal }),
-    placeholderData: (previous) => previous,
+    queryKey: keys.channels.detail(id),
+    queryFn: ({ signal }) => api.get<Channel>(`/channels/${id}?videos=false`, { signal }),
   });
   const update = (key: string, value: string, fallback: string) => {
     const next = new URLSearchParams(params);
@@ -89,19 +89,49 @@ export function ChannelDetail() {
               <Segmented segments={SORTS} value={sort} onChange={(key) => update("sort", key, "newest")} label="Sort" />
               <Segmented segments={FILTERS} value={unwatched ? "unwatched" : "all"} onChange={(key) => update("filter", key, "all")} label="Filter" />
             </div>
-            {data.videos.length === 0 ? (
-              <EmptyState title={unwatched ? "All caught up" : "No videos yet"} />
-            ) : (
-              <div className={VIDEO_GRID}>
-                {data.videos.map((video) => (
-                  <VideoTile key={video.id} video={video} showChannel={false} />
-                ))}
-              </div>
-            )}
+            <ChannelVideos channelId={data.id} sort={sort} unwatched={unwatched} />
           </div>
         </div>
       )}
     </QueryState>
+  );
+}
+
+/** How many videos a page brings. */
+const PAGE = 60;
+
+/** A channel's videos, sorted and filtered, a page at a time as the viewer scrolls. */
+function ChannelVideos({ channelId, sort, unwatched }: { channelId: string; sort: Sort; unwatched: boolean }) {
+  const videos = useInfiniteQuery({
+    queryKey: keys.channels.videos(channelId, { sort, unwatched }),
+    queryFn: ({ pageParam, signal }) => {
+      const search = new URLSearchParams({ sort, page: String(pageParam), per: String(PAGE) });
+      if (unwatched) search.set("unwatched", "true");
+      return api.get<VideoCard[]>(`/channels/${channelId}/videos?${search.toString()}`, { signal });
+    },
+    initialPageParam: 1,
+    getNextPageParam: (last, pages) => (last.length === PAGE ? pages.length + 1 : undefined),
+    placeholderData: (previous) => previous,
+  });
+
+  if (videos.isPending) return <LoadingState />;
+  if (videos.isError) return <ErrorState message="Could not load this channel's videos." onRetry={() => void videos.refetch()} />;
+  const cards = videos.data.pages.flat();
+  if (cards.length === 0) return <EmptyState title={unwatched ? "All caught up" : "No videos yet"} />;
+  return (
+    <>
+      <div className={VIDEO_GRID}>
+        {cards.map((video) => (
+          <VideoTile key={video.id} video={video} showChannel={false} />
+        ))}
+      </div>
+      <LoadMore
+        hasMore={videos.hasNextPage}
+        loading={videos.isFetchingNextPage}
+        failed={videos.isFetchNextPageError}
+        onLoad={() => void videos.fetchNextPage()}
+      />
+    </>
   );
 }
 

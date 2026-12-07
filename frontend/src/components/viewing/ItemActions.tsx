@@ -1,13 +1,12 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, Clock, ClockCheck, Eye, EyeOff, ListEnd, ListPlus, PictureInPicture2, Play, Tv, UserRound } from "lucide-react";
-import { api } from "@/api/client";
+import { ArrowLeft, Clock, ClockCheck, Eye, EyeOff, ListEnd, ListPlus, PictureInPicture2, Play, RefreshCw, Tv, UserRound } from "lucide-react";
 import { useAddToPlaylist, type PlaylistItem } from "@/hooks/useAddToPlaylist";
-import { useMenuAction } from "@/hooks/useMenuAction";
 import { usePlayback } from "@/hooks/usePlayback";
+import { isTmdbKind, useRefreshFromTmdb } from "@/hooks/useRefreshFromTmdb";
 import { useWatchLater } from "@/hooks/useWatchLater";
-import { refreshWatched } from "@/lib/watched";
+import { useSetWatched } from "@/hooks/useSetWatched";
 import { playlistsQuery } from "@/lib/queries";
 import { ActionMenu, ActionMenuItem, ActionMenuSeparator } from "@/components/ui/ActionMenu";
 import { toast } from "@/components/ui/Toast";
@@ -51,7 +50,8 @@ function ItemActionList({ item, close }: { item: ActionItem; close: () => void }
   const { current, enqueue, pip, openPip } = usePlayback();
   const watchLater = useWatchLater();
   const [choosingPlaylist, setChoosingPlaylist] = useState(false);
-  const run = useMenuAction();
+  const markWatched = useSetWatched();
+  const refreshFromTmdb = useRefreshFromTmdb();
   const name = itemName(item);
 
   if (choosingPlaylist && item.kind !== "show" && item.kind !== "clip") {
@@ -60,14 +60,7 @@ function ItemActionList({ item, close }: { item: ActionItem; close: () => void }
 
   const setWatched = (watched: boolean) => {
     close();
-    run({
-      work: () =>
-        item.kind === "show"
-          ? api.post(`/shows/${item.id}/watched`, { watched })
-          : api.post("/watch_states", { playable_type: item.kind, playable_id: item.id, watched }),
-      done: `${name}: marked ${watched ? "watched" : "unwatched"}`,
-      refresh: (queryClient) => refreshWatched(queryClient, { kind: item.kind, id: item.id, watched }),
-    });
+    markWatched.mutate({ item, watched, announce: name });
   };
 
   const queueable = item.kind === "movie" || item.kind === "episode" || item.kind === "video";
@@ -85,6 +78,7 @@ function ItemActionList({ item, close }: { item: ActionItem; close: () => void }
       }
     : null;
   const watched = item.kind === "show" ? item.unwatched_count === 0 : item.watched;
+  const tmdbKind = isTmdbKind(item.kind) ? item.kind : null;
 
   return (
     <>
@@ -134,7 +128,7 @@ function ItemActionList({ item, close }: { item: ActionItem; close: () => void }
         </ActionMenuItem>
       ) : null}
       {queueable ? (
-        <ActionMenuItem icon={<ListPlus className="h-4 w-4" aria-hidden />} onSelect={() => setChoosingPlaylist(true)}>
+        <ActionMenuItem icon={<ListPlus className="h-4 w-4" aria-hidden />} onSelect={() => setChoosingPlaylist(true)} keepOpen>
           Add to playlist…
         </ActionMenuItem>
       ) : null}
@@ -151,6 +145,20 @@ function ItemActionList({ item, close }: { item: ActionItem; close: () => void }
           <ActionMenuSeparator />
           <ActionMenuItem icon={<UserRound className="h-4 w-4" aria-hidden />} onSelect={() => navigate(`/channel/${item.channel!.id}`)}>
             Go to channel
+          </ActionMenuItem>
+        </>
+      ) : null}
+      {refreshFromTmdb && tmdbKind ? (
+        <>
+          <ActionMenuSeparator />
+          <ActionMenuItem
+            icon={<RefreshCw className="h-4 w-4" aria-hidden />}
+            onSelect={() => {
+              close();
+              refreshFromTmdb({ kind: tmdbKind, id: item.id }, name);
+            }}
+          >
+            Refresh from TMDB
           </ActionMenuItem>
         </>
       ) : null}
@@ -175,7 +183,7 @@ function PlaylistChoices({
   const choices = playlists.data ?? [];
   return (
     <>
-      <ActionMenuItem icon={<ArrowLeft className="h-4 w-4" aria-hidden />} onSelect={onBack} autoFocus>
+      <ActionMenuItem icon={<ArrowLeft className="h-4 w-4" aria-hidden />} onSelect={onBack} keepOpen autoFocus>
         Back
       </ActionMenuItem>
       <ActionMenuSeparator label="Add to playlist" />

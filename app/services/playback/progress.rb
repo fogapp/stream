@@ -122,6 +122,37 @@ module Playback
       retry
     end
 
+    # How many `mark_all` takes at a time from a feed of any length.
+    MARK_BATCH = 500
+
+    # `mark` for many of one kind at once (a whole show or season, a
+    # channel's feed): the same states in one read and one upsert, and Trakt
+    # told of the ones that changed in one write — not three statements a
+    # row inside the request.
+    sig { params(profile: Profile, playables: T::Array[T.any(Movie, Episode, Video, Clip)], watched: T::Boolean).void }
+    def self.mark_all(profile, playables, watched:)
+      playables.group_by { |playable| playable.class.name.to_s }.each do |type, some|
+        existing = WatchState.where(profile: profile, playable_type: type, playable_id: some.map(&:id)).index_by(&:playable_id)
+        now = Time.current
+        changed = some.select do |playable|
+          state = existing[playable.id]
+          watched ? !state&.completed? : !state.nil? && (state.completed? || state.play_count.positive?)
+        end
+        rows = some.map do |playable|
+          row = { profile_id: profile.id, playable_type: type, playable_id: playable.id, position_seconds: 0.0 }
+          state = existing[playable.id]
+          if watched
+            plays = state&.play_count.to_i + (state&.completed? ? 0 : 1)
+            row.merge(play_count: plays, completed_at: now, last_watched_at: now, hidden_from_continue: false)
+          else
+            row.merge(play_count: 0, completed_at: nil)
+          end
+        end
+        WatchState.upsert_all(rows, unique_by: :index_watch_states_uniqueness) # rubocop:disable Rails/SkipsModelValidations
+        Trakt::Outbox.watched_all(profile.id, changed, watched: watched, at: now) if changed.any?
+      end
+    end
+
     sig { params(profile: Profile, playable: T.any(Movie, Episode, Video, Clip), watched: T::Boolean).returns(WatchState) }
     def self.mark(profile, playable, watched:)
       state = WatchState.find_or_initialize_by(profile: profile, playable: playable)

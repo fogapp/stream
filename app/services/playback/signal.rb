@@ -32,6 +32,14 @@ module Playback
       connection.execute("NOTIFY #{CHANNEL}, #{connection.quote({ 'relay' => session_id }.to_json)}")
     end
 
+    # A channel tuned ahead is now the one on screen: its runs go on at the
+    # pace of a play (Supervisor#watching).
+    sig { params(session_id: String).void }
+    def self.watching(session_id)
+      connection = ActiveRecord::Base.connection
+      connection.execute("NOTIFY #{CHANNEL}, #{connection.quote({ 'watching' => session_id }.to_json)}")
+    end
+
     # The other way: a fragment of this session is ready (Readiness).
     sig { params(session_id: String, variant: Integer, gop: Integer).void }
     def self.ready(session_id, variant, gop)

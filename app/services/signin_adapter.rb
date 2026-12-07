@@ -63,7 +63,7 @@ class SigninAdapter
     household.users.create!(
       email: email_for(identity), name: identity.name.presence || identity.handle.presence || "A visitor",
       password: SecureRandom.urlsafe_base64(32), role: User::Role::Guest.serialize,
-      visitor_home: home_of(identity),
+      visitor_home: home_of(identity), avatar_url: identity.picture,
     )
   end
 
@@ -104,6 +104,18 @@ class SigninAdapter
     return if user.visitor? && role == ADMIN_ROLE
 
     user.update!(role: role)
+  end
+
+  # Every sign-in: the name and picture are fog's (fog:docs/signin-contract.md
+  # › Profile), so a rename or a new picture there shows here after the next
+  # sign-in. A blank name keeps the one Stream has; no picture means initials.
+  # They are the account's: a profile keeps its own name and avatar.
+  sig { params(user: User, identity: FogClient::Signin::Identity).void }
+  def refresh_profile!(user, identity)
+    name = identity.name
+    user.name = name if name.present?
+    user.avatar_url = identity.picture
+    user.save! if user.changed?
   end
 
   sig { params(user: User, identity: FogClient::Signin::Identity).returns(String) }
@@ -150,7 +162,7 @@ class SigninAdapter
   def create_user(household, identity, role)
     household.users.create!(
       email: email_for(identity), name: identity.name.presence || identity.handle.presence || "Someone",
-      password: SecureRandom.urlsafe_base64(32), role: role,
+      password: SecureRandom.urlsafe_base64(32), role: role, avatar_url: identity.picture,
     )
   end
 

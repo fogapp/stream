@@ -113,20 +113,20 @@ function NodeRow({ node }: { node: TranscodeNode }) {
         <span className="font-semibold text-foreground">{node.name}</span>
         {!node.enabled ? <Badge tone="neutral">Off</Badge> : node.online ? <Badge tone="success">Online</Badge> : <Badge tone="warning">Offline</Badge>}
         {node.encoder ? <Badge tone="info">{ENCODER_LABELS[node.encoder]}</Badge> : null}
-        {node.fog_pool ? <Badge tone="neutral">Provided by fog</Badge> : null}
+        {node.pool ? <Badge tone="neutral">Provided by think</Badge> : null}
         <span className="text-muted">
           {node.last_seen_at ? `seen ${relativeTime(node.last_seen_at)}` : "never connected"}
           {node.hostname ? ` · ${node.hostname}` : ""}
         </span>
       </div>
       {node.ffmpeg ? <p className="text-xs text-muted">{node.ffmpeg} · tone mapping: {node.tone_mapping}</p> : null}
-      {node.fog_free ? (
+      {node.pool_free ? (
         <p className="text-xs text-muted">
-          fog runs this on whichever of its machines has room, and sets its room from them: {node.max_sessions} videos at once
-          now, {node.fog_free.interactive} free. Machines are added in fog's System › Compute.
+          think runs this on whichever of the household's machines has room, and sets its room from them: {node.max_sessions} videos at
+          once now, {node.pool_free.interactive} free. A machine joins with <span className="font-mono">think join</span>.
         </p>
       ) : null}
-      {!node.last_seen_at && !node.fog_pool ? (
+      {!node.last_seen_at && !node.pool ? (
         <p className="text-xs text-muted">
           Waiting for its first poll. The token starts <span className="font-mono">{node.token_prefix}…</span>
         </p>
@@ -149,7 +149,7 @@ function NodeRow({ node }: { node: TranscodeNode }) {
           onChange={(optimize) => update.mutate({ optimize })}
           disabled={update.isPending}
         />
-        {node.fog_pool ? null : (
+        {node.pool ? null : (
           <Select
             label="Videos at once"
             value={String(node.max_sessions)}
@@ -164,7 +164,7 @@ function NodeRow({ node }: { node: TranscodeNode }) {
           </Select>
         )}
       </div>
-      {node.fog_pool ? null : (
+      {node.pool ? null : (
         <ConfirmButton size="sm" variant="ghost" question="Remove it? Its sessions carry on here." onConfirm={() => remove.mutate()} disabled={remove.isPending}>
           Remove
         </ConfirmButton>

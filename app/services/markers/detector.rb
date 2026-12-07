@@ -40,6 +40,80 @@ module Markers
     # A file's fingerprints, read once for as long as a season is worked on.
     Prints = T.type_alias { T::Hash[[ String, AudioFingerprint::Segment ], AudioFingerprint] }
 
+    # A file's own trouble — Fingerprinter::ReadFailed or NoAudio — rather
+    # than the share's (a ToolRunner::Timeout, which the job tries again
+    # later) or the tool's (no chromaprint, which it stands down for) is
+    # recorded on that file's AnalysisRun, and the rest of the season goes
+    # on without it.
+
+    # The fingerprints of one season's comparison: each read once, a file
+    # whose whole print is wanted anyway read whole once with its opening
+    # and closing minutes cut from it, a whole print's index made once for
+    # every opening compared with it, and a file that couldn't be read
+    # remembered so it isn't read again.
+    class Reads
+      extend T::Sig
+
+      sig { params(prints: Prints, hold: T.nilable(ToolRunner::Hold), whole_first: T::Set[String]).void }
+      def initialize(prints, hold:, whole_first:)
+        @prints = prints
+        @hold = hold
+        @whole_first = whole_first
+        @indexes = T.let({}, T::Hash[String, Matcher::Index])
+        @failed = T.let({}, T::Hash[[ String, AudioFingerprint::Segment ], StandardError])
+      end
+
+      sig { params(file: MediaFile, segment: AudioFingerprint::Segment).returns(AudioFingerprint) }
+      def fingerprint(file, segment)
+        key = [ file.id, segment ]
+        cached = @prints[key]
+        return cached if cached
+
+        failed = @failed[key]
+        raise failed if failed
+
+        begin
+          @prints[key] = read(file, segment)
+        rescue Fingerprinter::ReadFailed, Fingerprinter::NoAudio => e
+          @failed[key] = e
+          raise
+        end
+      end
+
+      sig { params(file: MediaFile).returns(Matcher::Index) }
+      def index(file) = @indexes[file.id] ||= Matcher.index(fingerprint(file, AudioFingerprint::Segment::Whole).points)
+
+      sig { params(file: MediaFile, segment: AudioFingerprint::Segment).returns(T::Boolean) }
+      def unreadable?(file, segment) = @failed.key?([ file.id, segment ])
+
+      sig { params(file: MediaFile, segment: AudioFingerprint::Segment).returns(T.nilable(StandardError)) }
+      def failure(file, segment) = @failed[[ file.id, segment ]]
+
+      # A whole episode's print is the big one: let go of it once no later
+      # episode looks back this far.
+      sig { params(file: MediaFile).void }
+      def forget_whole(file)
+        @prints.delete([ file.id, AudioFingerprint::Segment::Whole ])
+        @indexes.delete(file.id)
+      end
+
+      private
+
+      sig { params(file: MediaFile, segment: AudioFingerprint::Segment).returns(AudioFingerprint) }
+      def read(file, segment)
+        whole = AudioFingerprint::Segment::Whole
+        return Fingerprinter.for(file, segment, hold: @hold) if segment == whole || !@whole_first.include?(file.id)
+
+        begin
+          Fingerprinter.from_whole(file, segment, fingerprint(file, whole))
+        rescue Fingerprinter::ReadFailed
+          # A whole read can fail where the minutes asked for are fine (a
+          # bad sector near the end): read just those.
+          Fingerprinter.for(file, segment, hold: @hold)
+        end
+      end
+    end
+
     # A season's episodes are filed one by one, each asking for the season:
     # the comparison waits for its neighbours, and those that arrive before
     # it starts share it. One that arrives later asks again.
@@ -54,7 +128,9 @@ module Markers
 
     # Every episode of one season with a readable file. A season's episodes
     # each ask for this as they are filed, so a season already compared with
-    # exactly these files is left alone.
+    # exactly these files is left alone. One file that can't be read is
+    # recorded on its AnalysisRun and passed over: the rest of the season is
+    # compared without it, and the season is asked again next time.
     sig { params(show: Show, season_number: Integer, hold: T.nilable(ToolRunner::Hold)).returns(Integer) }
     def self.detect_season(show, season_number, hold: nil)
       files = season_files(show, season_number)
@@ -66,15 +142,12 @@ module Markers
       return 0 if Rails.cache.read(settled_key(show.id, season_number)) == compared
 
       found = 0
-      prints = cached_ends(files + before)
+      complete = T.let(true, T::Boolean)
+      # Every episode but the last is looked back at whole by a later one,
+      # and the season before's last few by the first.
+      reads = Reads.new(cached_ends(files + before), hold: hold, whole_first: (files[0...-1].to_a + before).to_set(&:id))
       files.each_with_index do |file, index|
-        neighbour = files[index + 1] || files[index - 1]
-        next if neighbour.nil? || neighbour == file
-
-        AnalysisRun.track(file, AnalysisRun::Step::Markers, tool_version: "chromaprint") do
-          found += 1 if detect(file, neighbour, AudioFingerprint::Segment::Head, Marker::Kind::Intro, INTRO_MAX, prints, hold)
-          found += 1 if detect(file, neighbour, AudioFingerprint::Segment::Tail, Marker::Kind::Credits, CREDITS_MAX, prints, hold)
-        end
+        complete &= on_its_own(file) { found += compare_ends(file, neighbours(files, index), reads) }
       end
       # With intros and credits known (so they aren't taken for recap
       # clips), each episode against the ones before it.
@@ -83,18 +156,79 @@ module Markers
       files.each_with_index do |file, index|
         earlier = files.first(index).last(RECAP_LOOKBACK)
         earlier = before if earlier.empty?
-        if earlier.any?
-          AnalysisRun.track(file, AnalysisRun::Step::Markers, tool_version: "chromaprint") do
-            found += 1 if detect_recap(file, earlier, themes, prints, hold)
-          end
-        end
-        # A whole episode's fingerprint is the big one: let go of it once no
-        # later episode looks back this far.
-        prints.delete([ T.must(files[index - RECAP_LOOKBACK]).id, AudioFingerprint::Segment::Whole ]) if index >= RECAP_LOOKBACK
+        complete &= on_its_own(file) { found += 1 if recap_against(file, earlier, themes, reads) } if earlier.any?
+        reads.forget_whole(T.must(files[index - RECAP_LOOKBACK])) if index >= RECAP_LOOKBACK
       end
-      Rails.cache.write(settled_key(show.id, season_number), compared)
+      Rails.cache.write(settled_key(show.id, season_number), compared) if complete
       found
     end
+
+    # One file's markers as its AnalysisRun, a file it couldn't be read for
+    # left failed there rather than ending the season. Whether it was done.
+    sig { params(file: MediaFile, blk: T.proc.void).returns(T::Boolean) }
+    def self.on_its_own(file, &blk)
+      AnalysisRun.track(file, AnalysisRun::Step::Markers, tool_version: "chromaprint", &blk)
+      true
+    rescue Fingerprinter::ReadFailed, Fingerprinter::NoAudio
+      false
+    end
+    private_class_method :on_its_own
+
+    # The episodes to compare one with, nearest first: the next, the one
+    # before, then a step further each way.
+    sig { params(files: T::Array[MediaFile], index: Integer).returns(T::Array[MediaFile]) }
+    def self.neighbours(files, index)
+      [ index + 1, index - 1, index + 2, index - 2 ].select { |at| at.between?(0, files.size - 1) }.map { |at| T.must(files[at]) }
+        .reject { |other| other == files[index] }.uniq
+    end
+
+    # A file's intro and credits against the nearest neighbour that can be
+    # read. Its own read failing is its failure; a neighbour's, the next
+    # neighbour's turn — and only when none can be is it this file's.
+    sig { params(file: MediaFile, candidates: T::Array[MediaFile], reads: Reads).returns(Integer) }
+    def self.compare_ends(file, candidates, reads)
+      ends = [ AudioFingerprint::Segment::Head, AudioFingerprint::Segment::Tail ]
+      failure = T.let(nil, T.nilable(StandardError))
+      candidates.each do |other|
+        begin
+          ends.each { |segment| reads.fingerprint(other, segment) }
+        rescue Fingerprinter::ReadFailed, Fingerprinter::NoAudio => e
+          failure ||= e
+          next
+        end
+        found = 0
+        found += 1 if detect(file, other, AudioFingerprint::Segment::Head, Marker::Kind::Intro, INTRO_MAX, reads)
+        found += 1 if detect(file, other, AudioFingerprint::Segment::Tail, Marker::Kind::Credits, CREDITS_MAX, reads)
+        return found
+      end
+      raise failure if failure
+
+      0
+    end
+    private_class_method :compare_ends
+
+    # A recap against the earlier episodes that can be read whole.
+    sig do
+      params(file: MediaFile, earlier: T::Array[MediaFile], themes: T::Hash[String, T::Array[Marker]], reads: Reads)
+        .returns(T.nilable(Marker))
+    end
+    def self.recap_against(file, earlier, themes, reads)
+      whole = AudioFingerprint::Segment::Whole
+      loop do
+        readable = earlier.reject { |other| reads.unreadable?(other, whole) }
+        # Nothing before it could be read: that's this episode's failure.
+        raise T.must(reads.failure(T.must(earlier.first), whole)) if readable.empty?
+
+        begin
+          return detect_recap(file, readable, themes, reads)
+        rescue Fingerprinter::ReadFailed, Fingerprinter::NoAudio
+          # Its own opening is its own failure; an earlier episode's whole
+          # print is passed over, and the rest compared.
+          raise if reads.unreadable?(file, AudioFingerprint::Segment::Head)
+        end
+      end
+    end
+    private_class_method :recap_against
 
     # Asked for by a person: compare the season again whatever was done before.
     sig { params(show_id: String, season_number: Integer).void }
@@ -134,16 +268,16 @@ module Markers
     end
 
     sig do
-      params(file: MediaFile, earlier: T::Array[MediaFile], themes: T::Hash[String, T::Array[Marker]], prints: Prints,
-        hold: T.nilable(ToolRunner::Hold)).returns(T.nilable(Marker))
+      params(file: MediaFile, earlier: T::Array[MediaFile], themes: T::Hash[String, T::Array[Marker]], reads: Reads)
+        .returns(T.nilable(Marker))
     end
-    def self.detect_recap(file, earlier, themes, prints, hold = nil)
-      head = fingerprint(file, AudioFingerprint::Segment::Head, prints, hold)
+    def self.detect_recap(file, earlier, themes, reads)
+      head = reads.fingerprint(file, AudioFingerprint::Segment::Head)
       intro = themes.fetch(file.id, []).find { |marker| marker.kind_enum == Marker::Kind::Intro }
       clips = earlier.flat_map do |other|
-        whole = fingerprint(other, AudioFingerprint::Segment::Whole, prints, hold)
+        whole = reads.fingerprint(other, AudioFingerprint::Segment::Whole)
         skip = themes.fetch(other.id, [])
-        Matcher.all(head.points, whole.points, min: RECAP_CLIP_MIN, max: 120.0, shifts: 40)
+        Matcher.all(head.points, whole.points, min: RECAP_CLIP_MIN, max: 120.0, shifts: 40, index: reads.index(other))
           .reject { |match| skip.any? { |marker| overlaps?(match.b, marker) } }
           .filter_map { |match| before_intro(match.a, intro) }
       end
@@ -189,20 +323,12 @@ module Markers
     def self.overlaps?(span, marker) = span.start < marker.end_seconds && span.finish > marker.start_seconds
 
     sig do
-      params(file: MediaFile, segment: AudioFingerprint::Segment, prints: Prints, hold: T.nilable(ToolRunner::Hold))
-        .returns(AudioFingerprint)
+      params(file: MediaFile, other: MediaFile, segment: AudioFingerprint::Segment, kind: Marker::Kind, max: Float, reads: Reads)
+        .returns(T.nilable(Marker))
     end
-    def self.fingerprint(file, segment, prints, hold = nil)
-      prints[[ file.id, segment ]] ||= Fingerprinter.for(file, segment, hold: hold)
-    end
-
-    sig do
-      params(file: MediaFile, other: MediaFile, segment: AudioFingerprint::Segment, kind: Marker::Kind, max: Float, prints: Prints,
-        hold: T.nilable(ToolRunner::Hold)).returns(T.nilable(Marker))
-    end
-    def self.detect(file, other, segment, kind, max, prints, hold = nil)
-      mine = fingerprint(file, segment, prints, hold)
-      theirs = fingerprint(other, segment, prints, hold)
+    def self.detect(file, other, segment, kind, max, reads)
+      mine = reads.fingerprint(file, segment)
+      theirs = reads.fingerprint(other, segment)
       # The theme is the first shared stretch of the opening minutes; the
       # credits music the last of the closing ones.
       matches = Matcher.all(mine.points, theirs.points, max: max)

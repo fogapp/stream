@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "react-router-dom";
 import { ArrowDown, ArrowUp, Info, SlidersHorizontal } from "lucide-react";
 import { api } from "@/api/client";
 import { keys } from "@/lib/queryKeys";
+import { moveItem } from "@/lib/moveItem";
 import { homeHubsQuery } from "@/lib/queries";
 import { useAuth } from "@/hooks/useAuth";
 import { PosterCard, WideCard } from "@/components/viewing/cards";
@@ -13,7 +13,7 @@ import { ProgressBar } from "@/components/ui/ProgressBar";
 import { ROW_POSTER, ROW_WIDE, Row } from "@/components/viewing/Row";
 import { VideoTile } from "@/components/viewing/VideoTile";
 import { ClipTile } from "@/components/viewing/ClipTile";
-import { Button } from "@/components/ui/Button";
+import { RouteButton } from "@/components/ui/Button";
 import { Checkbox } from "@/components/ui/Checkbox";
 import { IconButton } from "@/components/ui/IconButton";
 import { Menu } from "@/components/ui/Menu";
@@ -45,9 +45,7 @@ export function Home() {
                   }
                   action={
                     user?.role === "admin" ? (
-                      <Link to="/settings?tab=libraries">
-                        <Button>Add a library</Button>
-                      </Link>
+                      <RouteButton to="/settings?tab=libraries">Add a library</RouteButton>
                     ) : null
                   }
                 />
@@ -96,12 +94,10 @@ function HomeHeroSection({ hero }: { hero: HomeHero }) {
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <PlayButtons kind={hero.play.kind} id={hero.play.id} resumeAt={hero.resume_at} />
-        <Link to={detail}>
-          <Button size="lg" variant="ghost">
-            <Info className="h-4 w-4" aria-hidden />
-            More info
-          </Button>
-        </Link>
+        <RouteButton to={detail} size="lg" variant="ghost">
+          <Info className="h-4 w-4" aria-hidden />
+          More info
+        </RouteButton>
       </div>
     </Hero>
   );
@@ -174,11 +170,8 @@ function Customize({ layout }: { layout: HomeHubs["layout"] }) {
   };
 
   const move = (index: number, by: -1 | 1) => {
-    const next = [...draft];
-    const [hub] = next.splice(index, 1);
-    if (!hub) return;
-    next.splice(index + by, 0, hub);
-    change(next);
+    const next = moveItem(draft, index, by);
+    if (next) change(next);
   };
 
   return (
@@ -192,10 +185,10 @@ function Customize({ layout }: { layout: HomeHubs["layout"] }) {
               checked={!hub.hidden}
               onChange={(shown) => change(draft.map((other) => (other.key === hub.key ? { ...other, hidden: !shown } : other)))}
             />
-            <IconButton label={`Move ${hub.title} up`} disabled={index === 0} onClick={() => move(index, -1)}>
+            <IconButton label={`Move ${hub.title} up`} tooltip="Move up" disabled={index === 0} onClick={() => move(index, -1)}>
               <ArrowUp className="h-3.5 w-3.5" aria-hidden />
             </IconButton>
-            <IconButton label={`Move ${hub.title} down`} disabled={index === draft.length - 1} onClick={() => move(index, 1)}>
+            <IconButton label={`Move ${hub.title} down`} tooltip="Move down" disabled={index === draft.length - 1} onClick={() => move(index, 1)}>
               <ArrowDown className="h-3.5 w-3.5" aria-hidden />
             </IconButton>
           </div>

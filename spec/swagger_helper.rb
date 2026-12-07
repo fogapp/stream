@@ -34,7 +34,8 @@ RSpec.configure do |config|
           Errors: { type: :object, properties: { errors: { type: :array, items: { type: :string } } }, required: %w[errors] },
           User: {
             type: :object, required: %w[id email name role household_id visitor],
-            properties: { id: { type: :string, format: :uuid }, email: { type: :string }, name: { type: :string }, role: { type: :string },
+            properties: { id: { type: :string, format: :uuid }, email: { type: :string }, name: { type: :string },
+                          avatar_url: nullable.call(:string), role: { type: :string },
                           household_id: { type: :string, format: :uuid }, visitor: { type: :boolean } }
           },
           Session: { type: :object, required: %w[token user], properties: { token: { type: :string }, user: { "$ref" => "#/components/schemas/User" } } },

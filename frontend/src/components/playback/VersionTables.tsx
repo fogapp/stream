@@ -4,32 +4,29 @@ import { Link } from "react-router-dom";
 import { AlertTriangle } from "lucide-react";
 import { api } from "@/api/client";
 import { formatBytes } from "@/lib/bytes";
-import type { Column } from "@/lib/dataTable";
 import { OPTIMIZED_REASON_LABELS, OPTIMIZED_STATE_LABELS, OPTIMIZED_STATE_TONES, formatDuration } from "@/lib/optimized";
 import { keys } from "@/lib/queryKeys";
 import { toSearch, type ApiQuery } from "@/lib/tableParams";
 import { absoluteTime, relativeTime, untilTime } from "@/lib/time";
 import { useOptimizeActions } from "@/hooks/useOptimizeActions";
+import { DataTable, type Column } from "@/fog-ui/fog/data-table";
+import { useRowSelection } from "@/fog-ui/fog/table-state";
+import { BulkBar } from "@/fog-ui/fog/table-toolbar";
+import { TableFilterBar, TableFrame } from "@/fog-ui/fog/table-filter-bar";
 import { useTableParams, type TableParams } from "@/hooks/useTableParams";
+import { useTableStrip } from "@/hooks/useTableStrip";
+import { choice, manyOf, oneOf, type UrlField } from "@/lib/tableConditions";
 import { Badge } from "@/components/ui/Badge";
-import { BulkActionBar } from "@/components/ui/BulkActionBar";
 import { Button } from "@/components/ui/Button";
-import { Checkbox } from "@/components/ui/Checkbox";
 import { ConfirmButton } from "@/components/ui/ConfirmButton";
-import { DataTable } from "@/components/ui/DataTable";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/PageState";
-import { Pager } from "@/components/ui/Pager";
 import { ProgressBar } from "@/components/ui/ProgressBar";
-import { Select } from "@/components/ui/Select";
-import { TableToolbar } from "@/components/ui/TableToolbar";
-import { ToggleChips } from "@/components/ui/ToggleChips";
 import { OptimizedStatus } from "./OptimizedStatus";
+import { pageFooter } from "./pageFooter";
 import { OPTIMIZED_REASONS, type OptimizeAction, type OptimizedVersionTableRow, type Page } from "@/types";
-import { useBulkSelection } from "@/hooks/useBulkSelection";
 import { plural } from "@/lib/format";
 
 const PER = 50;
-const SERVER = () => null;
 const REASON_OPTIONS = OPTIMIZED_REASONS.map((reason) => ({ value: reason, label: OPTIMIZED_REASON_LABELS[reason] }));
 
 const QUEUE_FILTERS = ["q", "reasons", "interrupted"] as const;
@@ -43,6 +40,23 @@ const DONE_SORT = { key: "finished_at", direction: "desc" } as const;
 const DONE_STATES = ["ready", "failed", "skipped"] as const;
 const DONE_STATE_OPTIONS = DONE_STATES.map((state) => ({ value: state, label: OPTIMIZED_STATE_LABELS[state] }));
 
+const QUEUE_FIELDS: UrlField[] = [
+  manyOf(choice("reasons", "Why it's queued", REASON_OPTIONS)),
+  oneOf(choice("interrupted", "Progress", [{ value: "true", label: "Stopped part way" }])),
+];
+
+const DONE_FIELDS: UrlField[] = [
+  manyOf(choice("states", "State", DONE_STATE_OPTIONS)),
+  manyOf(choice("reasons", "Why it was made", REASON_OPTIONS)),
+  oneOf(
+    choice("unplayed_days", "Last played", [
+      { value: "30", label: "Over 30 days ago" },
+      { value: "90", label: "Over 90 days ago" },
+      { value: "365", label: "Over a year ago" },
+    ]),
+  ),
+];
+
 /** The rows of one versions table, the ones ticked on this page, and the bulk-action runner. */
 function useVersions(table: TableParams, scope: ApiQuery, encoding: boolean) {
   const { act } = useOptimizeActions();
@@ -53,8 +67,8 @@ function useVersions(table: TableParams, scope: ApiQuery, encoding: boolean) {
     placeholderData: keepPreviousData,
     refetchInterval: (state) => (encoding || state.state.data?.rows.some((row) => row.state === "encoding") ? 5_000 : 30_000),
   });
-  const rows = versions.data?.rows ?? [];
-  const { shown, setSelected } = useBulkSelection(rows);
+  const rows = useMemo(() => versions.data?.rows ?? [], [versions.data]);
+  const { selected: shown, onChange: setSelected } = useRowSelection(useMemo(() => rows.map((row) => row.media_file_id), [rows]));
   const run = (action: OptimizeAction, now = false) =>
     act.mutate({ action, ids: shown, now }, { onSuccess: () => setSelected([]) });
   return { versions, rows, shown, setSelected, run, busy: act.isPending };
@@ -74,17 +88,11 @@ export function QueueTable({ encoding }: { encoding: boolean }) {
     <VersionsLayout
       table={table}
       versions={versions}
-      noun="waiting"
+      noun="file waiting"
+      plural="files waiting"
       emptyTitle="Nothing is waiting"
       emptyDescription="Optimize a file from Needs converting, or let the hourly pass queue the ones no device plays without converting."
-      filters={
-        <Checkbox
-          label="Stopped part way"
-          checked={table.get("interrupted") === "true"}
-          onChange={(checked) => table.set({ interrupted: checked ? "true" : null })}
-        />
-      }
-      chips={<ToggleChips label="Why it's queued" options={REASON_OPTIONS} selected={table.getAll("reasons")} onChange={(reasons) => table.set({ reasons })} />}
+      fields={QUEUE_FIELDS}
       actions={
         <>
           <Button size="sm" variant="secondary" disabled={busy} onClick={() => run("prioritize")}>
@@ -125,28 +133,10 @@ export function OptimizedTable() {
     <VersionsLayout
       table={table}
       versions={versions}
-      noun="versions"
+      noun="version"
       emptyTitle="None yet"
       emptyDescription="Versions show up here once they're made, or if one fails."
-      filters={
-        <Select
-          aria-label="Last played"
-          value={table.get("unplayed_days") ?? ""}
-          onChange={(event) => table.set({ unplayed_days: event.target.value })}
-          className="w-52"
-        >
-          <option value="">Played any time</option>
-          <option value="30">Not played in 30 days</option>
-          <option value="90">Not played in 90 days</option>
-          <option value="365">Not played in a year</option>
-        </Select>
-      }
-      chips={
-        <>
-          <ToggleChips label="State" options={DONE_STATE_OPTIONS} selected={states} onChange={(next) => table.set({ states: next })} />
-          <ToggleChips label="Why it was made" options={REASON_OPTIONS} selected={table.getAll("reasons")} onChange={(reasons) => table.set({ reasons })} />
-        </>
-      }
+      fields={DONE_FIELDS}
       actions={
         <>
           <Button size="sm" variant="secondary" disabled={busy} onClick={() => run("retry")}>
@@ -179,10 +169,10 @@ function VersionsLayout({
   table,
   versions,
   noun,
+  plural,
   emptyTitle,
   emptyDescription,
-  filters,
-  chips,
+  fields,
   actions,
   rows,
   shown,
@@ -193,10 +183,10 @@ function VersionsLayout({
   table: TableParams;
   versions: ReturnType<typeof useVersions>["versions"];
   noun: string;
+  plural?: string;
   emptyTitle: string;
   emptyDescription: string;
-  filters: ReactNode;
-  chips: ReactNode;
+  fields: readonly UrlField[];
   actions: ReactNode;
   rows: OptimizedVersionTableRow[];
   shown: string[];
@@ -204,22 +194,17 @@ function VersionsLayout({
   columns: Column<OptimizedVersionTableRow>[];
   caption: string;
 }) {
+  const strip = useTableStrip(table, fields);
   return (
-    <div className="space-y-4">
-      <TableToolbar
-        search={table.get("q") ?? ""}
-        onSearch={(q) => table.set({ q })}
-        searchLabel="Search titles and files"
-        active={table.active}
-        onClear={table.clear}
-        summary={versions.data ? `${versions.data.total.toLocaleString()} ${versions.data.total === 1 ? noun.replace(/s$/, "") : noun}` : null}
-      >
-        {filters}
-      </TableToolbar>
-      <div className="flex flex-wrap gap-x-6 gap-y-2">{chips}</div>
-      <BulkActionBar count={shown.length} noun={shown.length === 1 ? "file selected" : "files selected"} onClear={() => setSelected([])}>
-        {actions}
-      </BulkActionBar>
+    <TableFrame
+      toolbar={<TableFilterBar {...strip} count={versions.data?.total} loading={versions.isPending} noun={noun} plural={plural} />}
+      bulk={
+        <BulkBar count={shown.length} noun="file" onClear={() => setSelected([])}>
+          {actions}
+        </BulkBar>
+      }
+      footer={pageFooter({ page: table.page, per: PER, total: versions.data?.total, noun, plural, onPage: table.setPage })}
+    >
       {versions.isPending ? (
         <LoadingState label="Loading optimized versions…" />
       ) : versions.isError ? (
@@ -231,26 +216,21 @@ function VersionsLayout({
           <EmptyState title={emptyTitle} description={emptyDescription} />
         )
       ) : (
-        <div className="rounded-[var(--radius-card)] border border-border">
-          <DataTable
-            caption={caption}
-            columns={columns}
-            rows={rows}
-            rowKey={(row) => row.media_file_id}
-            sort={table.sort}
-            onSortChange={table.setSort}
-            presorted
-            selection={{ selected: shown, onChange: setSelected, rowLabel: (row) => `Select ${row.title ?? row.filename ?? "this file"}` }}
-            detail={(row) => <OptimizedStatus mediaFileId={row.media_file_id} version={row} admin />}
-            card={(row) => <VersionCard row={row} />}
-            cardBelow="lg"
-          />
-        </div>
+        <DataTable
+          caption={caption}
+          columns={columns}
+          rows={rows}
+          rowKey={(row) => row.media_file_id}
+          sort={table.sort}
+          onSortChange={table.setSort}
+          selection={{ selected: shown, onChange: setSelected, rowLabel: (row) => `Select ${row.title ?? row.filename ?? "this file"}` }}
+          detail={(row) => <OptimizedStatus mediaFileId={row.media_file_id} version={row} admin />}
+          card={(row) => <VersionCard row={row} />}
+          cardBelow="4xl"
+          stickyHeader
+        />
       )}
-      {versions.data ? (
-        <Pager page={table.page - 1} per={PER} total={versions.data.total} onChange={(page) => table.setPage(page + 1)} noun={noun} />
-      ) : null}
-    </div>
+    </TableFrame>
   );
 }
 
@@ -279,11 +259,11 @@ function queueColumns(): Column<OptimizedVersionTableRow>[] {
     {
       key: "queue",
       header: "#",
-      sortValue: SERVER,
+      sortable: true,
       className: "w-12 tabular-nums text-muted",
       cell: (row) => (row.state === "encoding" ? "▶" : row.queue_position ?? "—"),
     },
-    { key: "title", header: "Title", sortValue: SERVER, cell: titleCell },
+    { key: "title", header: "Title", sortable: true, cell: titleCell },
     {
       key: "reason",
       header: "Why",
@@ -298,14 +278,15 @@ function queueColumns(): Column<OptimizedVersionTableRow>[] {
     {
       key: "needed_at",
       header: "Wanted",
-      sortValue: SERVER,
+      sortable: true,
       className: "whitespace-nowrap",
       cell: (row) => (row.needed_at ? <span title={absoluteTime(row.needed_at)}>{untilTime(row.needed_at)}</span> : "—"),
     },
     {
       key: "size",
       header: "Size (about)",
-      className: "text-right tabular-nums whitespace-nowrap",
+      numeric: true,
+      className: "whitespace-nowrap",
       cell: (row) =>
         row.estimated_bytes === null ? (
           "—"
@@ -319,7 +300,7 @@ function queueColumns(): Column<OptimizedVersionTableRow>[] {
     {
       key: "progress",
       header: "Progress",
-      sortValue: SERVER,
+      sortable: true,
       className: "w-40",
       cell: (row) =>
         row.state === "encoding" ? (
@@ -339,25 +320,26 @@ function doneColumns(): Column<OptimizedVersionTableRow>[] {
     {
       key: "finished_at",
       header: "Finished",
-      sortValue: SERVER,
+      sortable: true,
       className: "whitespace-nowrap",
       cell: (row) => (row.finished_at ? <span title={absoluteTime(row.finished_at)}>{relativeTime(row.finished_at)}</span> : "—"),
     },
-    { key: "title", header: "Title", sortValue: SERVER, cell: titleCell },
+    { key: "title", header: "Title", sortable: true, cell: titleCell },
     { key: "reason", header: "Why", cell: reasonCell },
-    { key: "size", header: "Size", sortValue: SERVER, className: "text-right tabular-nums whitespace-nowrap", cell: (row) => (row.size ? formatBytes(row.size) : "—") },
+    { key: "size", header: "Size", sortable: true, numeric: true, className: "whitespace-nowrap", cell: (row) => (row.size ? formatBytes(row.size) : "—") },
     {
       key: "encode_seconds",
       header: "Took",
-      sortValue: SERVER,
-      className: "text-right tabular-nums whitespace-nowrap",
+      sortable: true,
+      numeric: true,
+      className: "whitespace-nowrap",
       cell: (row) => (row.encode_seconds ? formatDuration(row.encode_seconds) : "—"),
     },
-    { key: "plays", header: "Plays since", sortValue: SERVER, className: "text-right tabular-nums", cell: (row) => (row.state === "ready" ? row.plays_since : "—") },
+    { key: "plays", header: "Plays since", sortable: true, numeric: true, cell: (row) => (row.state === "ready" ? row.plays_since : "—") },
     {
       key: "last_played_at",
       header: "Last played",
-      sortValue: SERVER,
+      sortable: true,
       className: "whitespace-nowrap",
       cell: (row) => (row.last_played_at ? <span title={absoluteTime(row.last_played_at)}>{relativeTime(row.last_played_at)}</span> : "never"),
     },

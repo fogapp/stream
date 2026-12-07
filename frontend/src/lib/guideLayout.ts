@@ -111,7 +111,7 @@ export interface Focus {
 
 export type Move = "left" | "right" | "up" | "down" | "pageUp" | "pageDown";
 
-export const PAGE_ROWS = 7;
+const PAGE_ROWS = 7;
 
 /**
  * Where a key moves the focus. Along a row: the program before or after,

@@ -2,8 +2,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Cast } from "lucide-react";
 import { api } from "@/api/client";
 import { keys } from "@/lib/queryKeys";
-import { Button } from "@/components/ui/Button";
-import { Menu } from "@/components/ui/Menu";
+import { ActionMenu, ActionMenuItem, ActionMenuSeparator } from "@/components/ui/ActionMenu";
 import { toast } from "@/components/ui/Toast";
 import type { PlayableKind, RemoteDevice } from "@/types";
 
@@ -25,15 +24,22 @@ export function PlayOnScreen({ kind, id }: { kind: PlayableKind; id: string }) {
   if (!devices.data?.length) return null;
 
   return (
-    <Menu label="Play on another screen" icon={<Cast className="h-4 w-4" aria-hidden />} align="left">
-      <div className="space-y-1">
-        {devices.data.map((device) => (
-          <Button key={device.id} variant="ghost" size="sm" className="w-full justify-start" onClick={() => send.mutate(device)} disabled={send.isPending}>
-            {device.name}
-            {device.now_playing ? <span className="truncate text-xs text-muted">· {device.now_playing.title}</span> : null}
-          </Button>
-        ))}
-      </div>
-    </Menu>
+    <ActionMenu
+      label="Play on another screen"
+      icon={<Cast className="h-4 w-4" aria-hidden />}
+      className="w-auto rounded-[var(--radius-control)] border border-border bg-surface-raised px-3 text-muted hover:text-foreground aria-expanded:text-foreground"
+    >
+      {() => (
+        <>
+          <ActionMenuSeparator label="Play on another screen" />
+          {devices.data.map((device) => (
+            <ActionMenuItem key={device.id} icon={<Cast className="h-4 w-4" aria-hidden />} onSelect={() => send.mutate(device)} disabled={send.isPending}>
+              {device.name}
+              {device.now_playing ? <span className="text-xs text-muted"> · {device.now_playing.title}</span> : null}
+            </ActionMenuItem>
+          ))}
+        </>
+      )}
+    </ActionMenu>
   );
 }

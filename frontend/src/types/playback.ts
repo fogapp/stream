@@ -105,7 +105,7 @@ export interface PlaybackSessionInfo {
   /** Tuned in on a Grid channel. */
   live: LiveInfo | null;
   /** A camera or web stream (PROPOSAL §7.8), relayed live. */
-  live_stream: { id: string; name: string; kind: LiveStreamKind; library_id: string } | null;
+  live_stream: { id: string; name: string; kind: LiveStreamKind; library_id: string | null } | null;
 }
 
 // Grid (app/serializers/station_serializer.rb, PROPOSAL §7.7).
@@ -225,7 +225,8 @@ export interface PlaybackSummary {
 
 export interface Chapter {
   start: number;
-  end: number;
+  /** Absent for a last chapter YouTube left open: it runs to the end. */
+  end: number | null;
   title: string | null;
 }
 

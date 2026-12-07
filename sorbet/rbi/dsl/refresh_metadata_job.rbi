@@ -11,12 +11,13 @@ class RefreshMetadataJob
       params(
         type: ::String,
         id: ::String,
+        seasons: T::Boolean,
         block: T.nilable(T.proc.params(job: RefreshMetadataJob).void)
       ).returns(T.any(RefreshMetadataJob, FalseClass))
     end
-    def perform_later(type, id, &block); end
+    def perform_later(type, id, seasons: T.unsafe(nil), &block); end
 
-    sig { params(type: ::String, id: ::String).void }
-    def perform_now(type, id); end
+    sig { params(type: ::String, id: ::String, seasons: T::Boolean).void }
+    def perform_now(type, id, seasons: T.unsafe(nil)); end
   end
 end

@@ -49,6 +49,9 @@ components:
           type: string
         name:
           type: string
+        avatar_url:
+          type: string
+          nullable: true
         role:
           type: string
         household_id:

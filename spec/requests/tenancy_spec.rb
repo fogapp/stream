@@ -22,7 +22,9 @@ RSpec.describe "Tenancy", type: :request do
     "api/v1/transcoder" => "a node's own token, not a login (transcode_nodes_spec)",
     "api/v1/pairings#show" => "a TV polls with the secret it was given, signed in to nothing (pairings_spec)",
     "api/v1/baseball#watch" => "the id is MLB's game number, not a row; the stream is the household's own (baseball_spec)",
-    "api/v1/hook_requests#want_show" => "the id is Hook's show, not a row; Hook scopes it (hook_requests_spec)"
+    "api/v1/hook_requests#want_show" => "the id is Hook's show, not a row; Hook scopes it (hook_requests_spec)",
+    "api/v1/hook_requests#movie_progress" => "the id is Hook's want, not a row; Hook scopes it (hook_requests_spec)",
+    "api/v1/hook_requests#show_progress" => "the id is Hook's show, not a row; Hook scopes it (hook_requests_spec)"
   }.freeze
 
   # Shared by every household, so a 200 is right — but only with this

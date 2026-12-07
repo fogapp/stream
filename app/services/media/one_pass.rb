@@ -158,7 +158,7 @@ module Media
       return [] if parts.empty?
 
       runs = parts.map { |part| AnalysisRun.begin!(file, part.step) }
-      started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      watch = AnalysisRun::Stopwatch.new
       keyframes = T.let([], T::Array[Integer])
       begin
         result = parts.any?(&:work?) ? read(file, parts.select(&:work?), hold) { |times| keyframes = times } : nil
@@ -174,11 +174,10 @@ module Media
         raise
       end
 
-      elapsed = ((Process.clock_gettime(Process::CLOCK_MONOTONIC) - started) * 1000).round
       version = ToolRunner.version("ffmpeg")
       failures = T.let([], T::Array[StandardError])
       done = parts.zip(runs).filter_map do |part, run|
-        finish(part, T.must(run), result, keyframes, elapsed, version, failures)
+        finish(part, T.must(run), result, keyframes, watch, version, failures)
       end
       # A damaged file's keyframes are recorded as none to be had, and
       # that's that; anything else is the job's to try again.
@@ -189,12 +188,12 @@ module Media
     end
 
     sig do
-      params(part: Part, run: AnalysisRun, result: T.nilable(ToolRunner::Result), keyframes: T::Array[Integer], elapsed: Integer,
+      params(part: Part, run: AnalysisRun, result: T.nilable(ToolRunner::Result), keyframes: T::Array[Integer], watch: AnalysisRun::Stopwatch,
         version: T.nilable(String), failures: T::Array[StandardError]).returns(T.nilable(AnalysisRun::Step))
     end
-    def self.finish(part, run, result, keyframes, elapsed, version, failures)
+    def self.finish(part, run, result, keyframes, watch, version, failures)
       part.finish(result, keyframes)
-      run.succeed!(duration_ms: elapsed, tool_version: version)
+      run.succeed!(duration_ms: watch.work_ms, held_ms: watch.held_ms, tool_version: version)
       part.step
     rescue StandardError => e
       part.discard

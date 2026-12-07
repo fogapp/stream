@@ -54,21 +54,37 @@ module Markers
     # offset against a neighbour, so one shift can hold both.
     # A recap is many short clips, each at its own shift: `shifts` looks
     # at more of them.
+    # A recap compares one episode's opening with each of the whole
+    # episodes before it, and each whole one with the next few openings:
+    # `index` is b's Matcher.index, made once for all of them.
     sig do
-      params(a: T::Array[Integer], b: T::Array[Integer], min: Float, max: Float, shifts: Integer).returns(T::Array[Match])
+      params(a: T::Array[Integer], b: T::Array[Integer], min: Float, max: Float, shifts: Integer, index: T.nilable(Index))
+        .returns(T::Array[Match])
     end
-    def self.all(a, b, min: MIN_SECONDS, max: Float::INFINITY, shifts: CANDIDATE_SHIFTS)
-      candidate_shifts(a, b, shifts).flat_map { |shift| runs(a, b, shift) }
+    def self.all(a, b, min: MIN_SECONDS, max: Float::INFINITY, shifts: CANDIDATE_SHIFTS, index: nil)
+      candidate_shifts(a, b, shifts, index: index).flat_map { |shift| runs(a, b, shift) }
         .select { |match| match.a.duration.between?(min, max) }
         .uniq { |match| (match.a.start / 2).round }
         .sort_by { |match| match.a.start }
     end
 
+    # Where each value sits in a fingerprint: the inverted index the shifts
+    # are found with.
+    Index = T.type_alias { T::Hash[Integer, T::Array[Integer]] }
+
+    sig { params(points: T::Array[Integer]).returns(Index) }
+    def self.index(points)
+      positions = T.let({}, Index)
+      points.each_with_index { |value, at| (positions[value] ||= []) << at }
+      positions
+    end
+
     # Offsets (a index − b index) where exact matches cluster, most first.
-    sig { params(a: T::Array[Integer], b: T::Array[Integer], count: Integer).returns(T::Array[Integer]) }
-    def self.candidate_shifts(a, b, count = CANDIDATE_SHIFTS)
-      positions = T.let({}, T::Hash[Integer, T::Array[Integer]])
-      b.each_with_index { |value, index| (positions[value] ||= []) << index }
+    sig do
+      params(a: T::Array[Integer], b: T::Array[Integer], count: Integer, index: T.nilable(Index)).returns(T::Array[Integer])
+    end
+    def self.candidate_shifts(a, b, count = CANDIDATE_SHIFTS, index: nil)
+      positions = index || index(b)
       shifts = T.let(Hash.new(0), T::Hash[Integer, Integer])
       a.each_with_index do |value, index|
         Array(positions[value]).each { |other| shifts[index - other] = shifts.fetch(index - other, 0) + 1 }

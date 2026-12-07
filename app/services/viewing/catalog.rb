@@ -36,6 +36,16 @@ module Viewing
       "#{count}.#{newest&.to_f}"
     end
 
+    # Tabs and pages asking within this of each other share one count.
+    VERSION_FRESH_FOR = T.let(5.seconds, ActiveSupport::Duration)
+
+    # version, shared for VERSION_FRESH_FOR: every open tab polls it, and
+    # Home keys its cache on it.
+    sig { params(household: Household).returns(String) }
+    def self.cached_version(household)
+      Rails.cache.fetch("catalog_version/#{household.id}", expires_in: VERSION_FRESH_FOR) { version(household) }
+    end
+
     # The movies and shows among `titles` that have something to play and
     # that the profile may see, in their order: two queries in all.
     sig { params(titles: T::Array[T.any(Movie, Show)]).returns(T::Array[T.any(Movie, Show)]) }

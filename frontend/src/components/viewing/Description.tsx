@@ -9,7 +9,7 @@ function seconds(stamp: string): number {
 }
 
 /** Links and timestamps in a line of text become clickable (PROPOSAL §5.4). */
-export function linkify(text: string, videoId?: string): ReactNode[] {
+function linkify(text: string, videoId?: string): ReactNode[] {
   const out: ReactNode[] = [];
   let last = 0;
   for (const match of text.matchAll(TOKEN)) {

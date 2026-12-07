@@ -48,14 +48,21 @@ RSpec.describe "Query shape", type: :request do
   end
 
   # Queries for one request once the page has something on it, then again
-  # with more of everything: the second must not be larger.
+  # with more of everything: the second must not be larger. Each counted
+  # request starts cold, so what's measured is the work, not a cache hit
+  # (Home keeps its page for a while).
   def expect_flat(path, params = {}, grow:)
     get path, params: params, headers: headers
     expect(response).to have_http_status(:ok)
-    small = count_queries { get path, params: params, headers: headers }
+    small = count_queries { cold { get path, params: params, headers: headers } }
     grow.call
-    large = count_queries { get path, params: params, headers: headers }
+    large = count_queries { cold { get path, params: params, headers: headers } }
     expect(large.size).to eq(small.size), "#{path}: #{small.size} queries, then #{large.size}\n#{grown(small, large).join("\n")}"
+  end
+
+  def cold
+    Rails.cache.clear
+    yield
   end
 
   # The kinds of query that happened more often the second time.
@@ -75,9 +82,9 @@ RSpec.describe "Query shape", type: :request do
     as_younger = headers.merge(profile_header(younger))
     2.times { |i| movie("Film #{i}") && show("Show #{i}") }
     get "/api/v1/home", headers: as_younger
-    small = count_queries { get "/api/v1/home", headers: as_younger }
+    small = count_queries { cold { get "/api/v1/home", headers: as_younger } }
     4.times { |i| movie("More #{i}") && show("More show #{i}") }
-    large = count_queries { get "/api/v1/home", headers: as_younger }
+    large = count_queries { cold { get "/api/v1/home", headers: as_younger } }
 
     expect(large.size).to eq(small.size), grown(small, large).join("\n")
   end
@@ -192,10 +199,37 @@ RSpec.describe "Query shape", type: :request do
     ChannelSubscription.create!(profile: profile, channel: video("Fresh").channel)
     get "/api/v1/home", headers: headers
 
-    lengths = count_queries(matching: /"duration_seconds"/) { get "/api/v1/home", headers: headers }
+    lengths = count_queries(matching: /"duration_seconds"/) { cold { get "/api/v1/home", headers: headers } }
     expect(lengths.size).to eq(1), lengths.join("\n")
     rows = response.parsed_body["hubs"].to_h { |hub| [ hub["key"], hub["items"].pluck("title") ] }
     expect(rows).to include("continue_watching" => [ "Clip" ], "subscriptions" => [ "Fresh" ])
+  end
+
+  it "keeps a video's page flat however much its channel and its neighbours have, end screen included" do
+    first = video("Watching")
+    sibling = ->(title) { Video.create!(household: household, library: first.library, channel: first.channel, title: title, source: "folder").tap { |v| v.editions.create!(media_file: media_file(first.library)) } }
+    2.times { |i| sibling.call("Sibling #{i}") && video("Elsewhere #{i}") }
+    expect_flat("/api/v1/videos/#{first.id}", grow: -> { 6.times { |i| sibling.call("Later #{i}") && video("Later elsewhere #{i}") } })
+    expect(response.parsed_body.dig("end_screen", "others").size).to eq(3)
+  end
+
+  # A title's vector is 512 floats; only "More like this" reads it, and
+  # only the one it starts from (Vectors).
+  it "loads no title's vector for a card, on Home, a video's page or the playlists page" do
+    2.times { |i| movie("Film #{i}") && show("Show #{i}") }
+    clip = video("Clip")
+    WatchState.create!(profile: profile, playable: clip, position_seconds: 60, duration_seconds: 1200, last_watched_at: Time.current)
+    PlaylistItem.create!(playlist: Playlist.create!(household: household, profile: profile, title: "Mix"), item: Movie.first, position: 1)
+    EmbedTitlesJob.perform_now
+
+    [ "/api/v1/home", "/api/v1/videos/#{clip.id}", "/api/v1/playlists" ].each do |path|
+      loaded = count_queries { get path, headers: headers }
+      expect(response).to have_http_status(:ok)
+      cards = loaded.grep(/SELECT .*"(movies|shows|videos)"\.("title"|\*)/)
+      expect(cards).not_to be_empty
+      whole = cards.grep(/embedding|"(movies|shows|videos)"\.\*/)
+      expect(whole).to be_empty, "#{path}:\n#{whole.join("\n")}"
+    end
   end
 
   it "keeps the collections list flat however many collections there are" do

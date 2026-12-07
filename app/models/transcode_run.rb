@@ -40,6 +40,14 @@ class TranscodeRun < ApplicationRecord
       Unstartable = new("unstartable")
       # Its remote transcoder went away mid-run.
       Lost = new("lost")
+      # Carrying on here for a remote transcoder that went away, it encoded
+      # the picture differently from what was already published: the play
+      # starts again where the viewer is, on the same rung (Fallback).
+      Handover = new("handover")
+      # Couldn't convert the picture as fast as it plays, even with a faster
+      # preset (Playback::EncodeSpeed): the play starts again where the
+      # viewer is, a rung smaller (Fallback).
+      TooSlow = new("too_slow")
     end
   end
 

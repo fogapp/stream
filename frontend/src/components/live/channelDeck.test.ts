@@ -6,7 +6,7 @@ import { createSession, postEvents, releaseSession } from "@/lib/playbackSession
 import type { PlaybackSessionInfo } from "@/types";
 
 vi.mock("@/lib/playbackSession", () => ({ createSession: vi.fn(), releaseSession: vi.fn(), postEvents: vi.fn() }));
-vi.mock("@/components/player/source", () => ({ attachSource: vi.fn(() => ({ detach: vi.fn(), setBufferLength: vi.fn() })) }));
+vi.mock("@/components/player/source", () => ({ attachSource: vi.fn(() => ({ detach: vi.fn(), setBufferLength: vi.fn(), startPending: vi.fn(() => false) })) }));
 vi.mock("@/components/player/audio", () => ({ playOrMute: vi.fn() }));
 vi.mock("@/api/client", async (original) => ({
   ...(await original<typeof import("@/api/client")>()),

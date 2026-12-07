@@ -1,26 +1,28 @@
-import { useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
 import { Check, Eye, Info, Pencil, Play, Layers } from "lucide-react";
-import { api } from "@/api/client";
+import { cn } from "@/lib/cn";
 import { formatRuntime } from "@/lib/format";
+import { arrivedEpisodes } from "@/lib/hook";
 import { MEDIA_FILE_STATE_LABELS } from "@/lib/libraries";
 import { keys } from "@/lib/queryKeys";
-import { seasonQuery } from "@/lib/queries";
-import { refreshWatched } from "@/lib/watched";
+import { refreshRatedEpisode } from "@/lib/rated";
+import { defaultSeason, seasonQuery, showQuery } from "@/lib/queries";
+import { useSetWatched } from "@/hooks/useSetWatched";
 import { ArtworkImage } from "@/components/viewing/ArtworkImage";
 import { CastRow } from "@/components/viewing/CastRow";
 import { Extras } from "@/components/viewing/Extras";
 import { MoreLikeThis } from "@/components/viewing/MoreLikeThis";
 import { ForProfiles } from "@/components/viewing/ForProfiles";
 import { DownloadButton } from "@/components/viewing/DownloadButton";
-import { Menu } from "@/components/ui/Menu";
+import { ActionMenu, ActionMenuLink, ActionMenuSeparator } from "@/components/ui/ActionMenu";
 import { ItemActions } from "@/components/viewing/ItemActions";
 import { AddToPlaylist } from "@/components/viewing/AddToPlaylist";
 import { StarRating } from "@/components/viewing/StarRating";
 import { AddToCollection, PartOf } from "@/components/viewing/CollectionLinks";
 import { Hero } from "@/components/viewing/Hero";
-import { EPISODE_FIELDS, MetadataEditor, SHOW_FIELDS } from "@/components/viewing/MetadataEditor";
+import { MetadataEditor } from "@/components/viewing/lazyEditors";
 import { useAuth } from "@/hooks/useAuth";
 import { PlayButtons } from "@/components/viewing/PlayButton";
 import { ShowActions } from "@/components/viewing/ShowActions";
@@ -29,13 +31,21 @@ import { ProgressBar } from "@/components/ui/ProgressBar";
 import { Button } from "@/components/ui/Button";
 import { IconButton } from "@/components/ui/IconButton";
 import { EmptyState, QueryState } from "@/components/ui/PageState";
-import { Tabs } from "@/components/ui/Tabs";
+import { TabList, TabPanel, Tabs } from "@/components/ui/Tabs";
 import type { SeasonEpisode, ShowDetail as Show } from "@/types";
+
+/** An episode's menus drawn as the buttons beside them, not a round "…". */
+const BOXED = "w-auto rounded-[var(--radius-control)] border border-border bg-surface-raised px-3 text-muted hover:text-foreground aria-expanded:text-foreground";
 
 /** A show's page: Play next, seasons, episodes (PROPOSAL §7.2). */
 export function ShowDetail() {
   const { id = "" } = useParams();
-  const show = useQuery({ queryKey: keys.shows.detail(id), queryFn: ({ signal }) => api.get<Show>(`/shows/${id}`, { signal }) });
+  const show = useQuery(showQuery(id));
+  // A season named in the address (a request's toast, Recently added) is
+  // asked for alongside the show rather than after it.
+  const [params] = useSearchParams();
+  const named = Number(params.get("season"));
+  useQuery({ ...seasonQuery(id, named), enabled: Boolean(id) && Number.isInteger(named) && named > 0 });
   return (
     <QueryState query={show} errorMessage="Could not load this show.">
       {(detail) => <ShowPage show={detail} />}
@@ -45,16 +55,17 @@ export function ShowDetail() {
 
 function ShowPage({ show }: { show: Show }) {
   const [params, setParams] = useSearchParams();
+  // From a request's toast: the season it named, and the episodes to point
+  // out there. Choosing another season is a new place, and drops them.
+  const { state } = useLocation();
+  const arrived = useMemo(() => arrivedEpisodes(state), [state]);
   const queryClient = useQueryClient();
   const seasons = show.seasons.filter((season) => season.available_count > 0);
-  const regular = seasons.filter((season) => season.season_number > 0);
-  const fallback = (regular[0] ?? seasons[0])?.season_number;
+  const fallback = defaultSeason(show);
   const requested = Number(params.get("season"));
   const active = seasons.some((season) => season.season_number === requested) ? requested : fallback;
-  const markAll = useMutation({
-    mutationFn: () => api.post(`/shows/${show.id}/watched`, { watched: true }),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: keys.shows.all }),
-  });
+  // Every episode, and with it Continue watching and Next up on Home.
+  const markAll = useSetWatched();
   const facts = [show.year, show.network, show.content_rating, show.genres.slice(0, 3).join(", ")].filter(Boolean);
   const next = show.next_up;
   const [editing, setEditing] = useState(false);
@@ -89,7 +100,7 @@ function ShowPage({ show }: { show: Show }) {
           <ShowActions show={show} editing={editing} onEdit={() => setEditing((value) => !value)} />
           <ShuffleShow show={show} />
           {show.unwatched_count > 0 ? (
-            <Button size="lg" variant="ghost" onClick={() => markAll.mutate()} disabled={markAll.isPending}>
+            <Button size="lg" variant="ghost" onClick={() => markAll.mutate({ item: show, watched: true })} disabled={markAll.isPending}>
               <Eye className="h-4 w-4" aria-hidden />
               Mark all watched
             </Button>
@@ -102,7 +113,6 @@ function ShowPage({ show }: { show: Show }) {
             <MetadataEditor
               kind="show"
               id={show.id}
-              fields={SHOW_FIELDS}
               values={show as unknown as Record<string, unknown>}
               locked={show.locked_fields}
               onSaved={() => {
@@ -117,17 +127,14 @@ function ShowPage({ show }: { show: Show }) {
         {active === undefined ? (
           <EmptyState title="No episodes yet" description="Episodes show up here as soon as their files are read." />
         ) : (
-          <section className="space-y-4">
+          <Tabs active={String(active)} onChange={(key) => setParams({ season: key }, { replace: true })} className="space-y-4">
             <div className="border-b border-border px-4 sm:px-6 lg:px-8">
-              <Tabs
-                tabs={seasons.map((season) => ({ key: String(season.season_number), label: season.title }))}
-                active={String(active)}
-                onChange={(key) => setParams({ season: key }, { replace: true })}
-                label="Seasons"
-              />
+              <TabList tabs={seasons.map((season) => ({ key: String(season.season_number), label: season.title }))} active={String(active)} label="Seasons" />
             </div>
-            <Season showId={show.id} number={active} />
-          </section>
+            <TabPanel value={String(active)}>
+              <Season showId={show.id} number={active} arrived={active === requested ? arrived : NONE} />
+            </TabPanel>
+          </Tabs>
         )}
         <Extras extras={show.extras} />
         <CastRow cast={show.cast} />
@@ -137,29 +144,53 @@ function ShowPage({ show }: { show: Show }) {
   );
 }
 
-function Season({ showId, number }: { showId: string; number: number }) {
+const NONE: number[] = [];
+
+
+function Season({ showId, number, arrived }: { showId: string; number: number; arrived: number[] }) {
   const season = useQuery(seasonQuery(showId, number));
   return (
     <QueryState query={season} errorMessage="Could not load this season.">
-      {(detail) => (
-        <ol className="space-y-2 px-4 sm:px-6 lg:px-8">
-          {detail.episodes.map((episode) => (
-            <EpisodeRow key={episode.id} episode={episode} />
-          ))}
-        </ol>
-      )}
+      {(detail) => {
+        const isNew = (episode: SeasonEpisode) => episode.episode_number !== null && arrived.includes(episode.episode_number);
+        const first = detail.episodes.find(isNew);
+        return (
+          <ol className="space-y-2 px-4 sm:px-6 lg:px-8">
+            {detail.episodes.map((episode) => (
+              <EpisodeRow key={episode.id} episode={episode} showId={showId} seasonNumber={number} arrived={isNew(episode)} reveal={episode === first} />
+            ))}
+          </ol>
+        );
+      }}
     </QueryState>
   );
 }
 
-function EpisodeRow({ episode }: { episode: SeasonEpisode }) {
+function EpisodeRow({
+  episode,
+  showId,
+  seasonNumber,
+  arrived = false,
+  reveal = false,
+}: {
+  episode: SeasonEpisode;
+  showId: string;
+  seasonNumber: number;
+  /** It just arrived and the page was opened to show it: it glows for a moment. */
+  arrived?: boolean;
+  /** The first of those: the page scrolls to it. */
+  reveal?: boolean;
+}) {
+  const row = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    if (!reveal) return;
+    const calm = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    row.current?.scrollIntoView?.({ block: "center", behavior: calm ? "auto" : "smooth" });
+  }, [reveal]);
   const queryClient = useQueryClient();
   const { user } = useAuth();
   const [editing, setEditing] = useState(false);
-  const toggle = useMutation({
-    mutationFn: () => api.post("/watch_states", { playable_type: "episode", playable_id: episode.id, watched: !episode.watched }),
-    onSuccess: () => refreshWatched(queryClient),
-  });
+  const toggle = useSetWatched();
   const image = episode.images.still ?? episode.images.thumb;
   const meta = [episode.air_date ? new Date(episode.air_date).toLocaleDateString() : null, formatRuntime(episode.runtime_minutes)]
     .filter(Boolean)
@@ -187,8 +218,8 @@ function EpisodeRow({ episode }: { episode: SeasonEpisode }) {
   );
 
   return (
-    <li className={episode.available ? "group" : "opacity-60"}>
-      <div className="flex gap-3 rounded-[var(--radius-card)] p-2 hover:bg-surface sm:gap-4">
+    <li ref={row} className={episode.available ? "group" : "opacity-60"}>
+      <div className={cn("flex gap-3 rounded-[var(--radius-card)] p-2 hover:bg-surface sm:gap-4", arrived && "animate-arrived")}>
         {episode.available ? (
           <div className="relative shrink-0">
             <Link to={`/watch/episode/${episode.id}`} aria-label={`Play ${episode.code}`}>
@@ -207,48 +238,44 @@ function EpisodeRow({ episode }: { episode: SeasonEpisode }) {
             </p>
             <div className="flex shrink-0 gap-1">
               {episode.versions.length > 1 ? (
-                <Menu label={`Versions of ${episode.code}`} icon={<Layers className="h-4 w-4" aria-hidden />} align="right">
-                  <div className="space-y-1">
-                    {episode.versions.map((version) => (
-                      <Link
-                        key={version.media_file_id}
-                        to={`/watch/episode/${episode.id}?version=${version.media_file_id}`}
-                        className="block rounded-[var(--radius-control)] px-2 py-1.5 text-sm text-foreground hover:bg-surface"
-                      >
-                        {version.edition ?? version.video ?? version.filename}
-                        <span className="block text-xs text-muted">{[version.video, version.audio].filter(Boolean).join(" · ")}</span>
-                      </Link>
-                    ))}
-                  </div>
-                </Menu>
+                <ActionMenu label={`Versions of ${episode.code}`} icon={<Layers className="h-4 w-4" aria-hidden />} className={BOXED}>
+                  {() => (
+                    <>
+                      <ActionMenuSeparator label="Versions" />
+                      {episode.versions.map((version) => (
+                        <ActionMenuLink key={version.media_file_id} to={`/watch/episode/${episode.id}?version=${version.media_file_id}`}>
+                          {version.edition ?? version.video ?? version.filename}
+                          <span className="block truncate text-xs text-muted">{[version.video, version.audio].filter(Boolean).join(" · ")}</span>
+                        </ActionMenuLink>
+                      ))}
+                    </>
+                  )}
+                </ActionMenu>
               ) : null}
               {episode.available ? <AddToPlaylist item={{ kind: "episode", id: episode.id }} align="right" /> : null}
               {episode.available ? <DownloadButton item={{ type: "episode", id: episode.id }} compact /> : null}
-              {episode.files && episode.files.length > 0 ? (
-                <Menu label={`Files of ${episode.code}`} icon={<Info className="h-4 w-4" aria-hidden />} align="right">
-                  <div className="space-y-1">
-                    {episode.files.map((file) => (
-                      <Link
-                        key={file.id}
-                        to={`/files/${file.id}`}
-                        className="block rounded-[var(--radius-control)] px-2 py-1.5 hover:bg-surface"
-                      >
-                        <span className="block break-all font-mono text-xs text-foreground">{file.path}</span>
-                        <span className="block text-xs text-muted">
-                          {[file.edition, MEDIA_FILE_STATE_LABELS[file.state]].filter(Boolean).join(" · ")}
-                        </span>
-                      </Link>
-                    ))}
-                  </div>
-                </Menu>
+              {episode.files?.length ? (
+                <ActionMenu label={`Files of ${episode.code}`} icon={<Info className="h-4 w-4" aria-hidden />} className={BOXED}>
+                  {() => (
+                    <div className="w-72">
+                      <ActionMenuSeparator label="Files" />
+                      {(episode.files ?? []).map((file) => (
+                        <ActionMenuLink key={file.id} to={`/files/${file.id}`}>
+                          <span className="block whitespace-normal break-all font-mono text-xs text-foreground">{file.path}</span>
+                          <span className="block text-xs text-muted">{[file.edition, MEDIA_FILE_STATE_LABELS[file.state]].filter(Boolean).join(" · ")}</span>
+                        </ActionMenuLink>
+                      ))}
+                    </div>
+                  )}
+                </ActionMenu>
               ) : null}
               {user?.role === "admin" ? (
-                <IconButton label={`Edit ${episode.code}`} onClick={() => setEditing((value) => !value)} aria-expanded={editing}>
+                <IconButton label={`Edit ${episode.code}`} tooltip="Edit this episode" onClick={() => setEditing((value) => !value)} aria-expanded={editing}>
                   <Pencil className="h-4 w-4 text-muted" aria-hidden />
                 </IconButton>
               ) : null}
               {episode.available ? (
-                <IconButton label={episode.watched ? "Mark unwatched" : "Mark watched"} onClick={() => toggle.mutate()}>
+                <IconButton label={episode.watched ? "Mark unwatched" : "Mark watched"} onClick={() => toggle.mutate({ item: episode, watched: !episode.watched })} disabled={toggle.isPending}>
                   <Check className={episode.watched ? "h-4 w-4 text-primary" : "h-4 w-4 text-muted"} aria-hidden />
                 </IconButton>
               ) : null}
@@ -256,7 +283,7 @@ function EpisodeRow({ episode }: { episode: SeasonEpisode }) {
           </div>
           {meta ? <p className="text-xs text-muted">{meta}</p> : null}
           {episode.available ? (
-            <StarRating kind="episode" id={episode.id} value={episode.my_rating} small onChange={() => void queryClient.invalidateQueries({ queryKey: keys.shows.all })} />
+            <StarRating kind="episode" id={episode.id} value={episode.my_rating} small onChange={() => refreshRatedEpisode(queryClient, showId, seasonNumber)} />
           ) : null}
           {!episode.available ? <p className="text-xs text-muted">Not in your library</p> : null}
           {episode.overview ? <p className="line-clamp-2 text-sm text-muted">{episode.overview}</p> : null}
@@ -267,7 +294,6 @@ function EpisodeRow({ episode }: { episode: SeasonEpisode }) {
           <MetadataEditor
             kind="episode"
             id={episode.id}
-            fields={EPISODE_FIELDS}
             values={episode as unknown as Record<string, unknown>}
             locked={episode.locked_fields}
             onSaved={() => {

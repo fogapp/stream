@@ -47,6 +47,25 @@ module Hook
       want
     end
 
+    # Where a film asked for stands: Hook's want, and whether Stream plays
+    # it yet for this profile.
+    sig { params(client: Client, want_id: String).returns(T::Hash[Symbol, T.untyped]) }
+    def self.movie_progress(client, want_id:)
+      want = client.want(want_id)
+      tmdb_id = want.dig("movie", "tmdb_id")
+      held = tmdb_id ? Viewing::Access.movies(::Movie.all).where(tmdb_id: tmdb_id).joins(:media_files).merge(MediaFile.present).first : nil
+      HookRequestSerializer.movie_progress_json(want, held)
+    end
+
+    # Where a show's seasons asked for stand (every season, when none is
+    # named): each episode's want and download in Hook, against Stream.
+    sig { params(client: Client, show_id: String, season_numbers: T::Array[Integer]).returns(T::Hash[Symbol, T.untyped]) }
+    def self.show_progress(client, show_id:, season_numbers:)
+      show = client.show(show_id)
+      held, on_disk = in_stream(show)
+      HookRequestSerializer.show_progress_json(show, held, on_disk, season_numbers: season_numbers)
+    end
+
     # The show in Hook (added if it wasn't), each season against Stream.
     sig { params(client: Client, provider: String, external_id: String).returns(T::Hash[Symbol, T.untyped]) }
     def self.show(client, provider:, external_id:)
@@ -104,12 +123,19 @@ module Hook
     # season and episode number, across every library the profile sees.
     sig { params(show: T::Hash[String, T.untyped]).returns(T::Hash[Symbol, T.untyped]) }
     def self.detail(show)
+      held, on_disk = in_stream(show)
+      HookRequestSerializer.show_json(show, held, on_disk)
+    end
+    private_class_method :detail
+
+    sig { params(show: T::Hash[String, T.untyped]).returns([ T.nilable(::Show), T::Set[[ Integer, T.nilable(Integer) ]] ]) }
+    def self.in_stream(show)
       held = show["tmdb_id"] ? Viewing::Access.shows(::Show.all).where(tmdb_id: show["tmdb_id"]).to_a : []
       on_disk = Episode.where(show_id: held.map(&:id)).joins(:media_files).merge(MediaFile.present)
         .distinct.pluck(:season_number, :episode_number).to_set
-      HookRequestSerializer.show_json(show, held.first, on_disk)
+      [ held.first, on_disk ]
     end
-    private_class_method :detail
+    private_class_method :in_stream
 
     sig { params(client: Client, follow: Follow).returns(T::Hash[String, T.untyped]) }
     def self.preset_rule(client, follow)

@@ -1,7 +1,7 @@
 import { useSearchParams } from "react-router-dom";
 import { useOptimizerStatus } from "@/hooks/useOptimizerStatus";
 import { PageHeader } from "@/components/layout/PageHeader";
-import { Tabs } from "@/components/ui/Tabs";
+import { TabList, TabPanel, Tabs } from "@/components/ui/Tabs";
 import { ConvertingTable } from "@/components/playback/ConvertingTable";
 import { HealthStrip } from "@/components/playback/HealthStrip";
 import { LearnedTable } from "@/components/playback/LearnedTable";
@@ -43,17 +43,21 @@ export function PlaybackDecisions() {
       <div className="space-y-6 px-4 py-4 sm:px-6 lg:px-8 lg:py-6">
         <HealthStrip />
         <WeekDetails />
-        <section className="space-y-4">
-          <div className="border-b border-border">
-            {/* A new tab starts unfiltered: each table's filters are its own. */}
-            <Tabs tabs={tabs} active={tab} onChange={(next) => setParams(next === "sessions" ? {} : { tab: next })} label="Playback tables" />
-          </div>
-          {tab === "queue" || tab === "optimized" ? <OptimizerPanel /> : null}
-          {tab === "sessions" ? <SessionsTable /> : null}
-          {tab === "converting" ? <ConvertingTable /> : null}
-          {tab === "queue" ? <QueueTable encoding={status.data?.state === "encoding"} /> : null}
-          {tab === "optimized" ? <OptimizedTable /> : null}
-          {tab === "learned" ? <LearnedTable /> : null}
+        {/* A new tab starts unfiltered: each table's filters are its own. */}
+        <section>
+          <Tabs active={tab} onChange={(next) => setParams(next === "sessions" ? {} : { tab: next })} className="space-y-4">
+            <div className="border-b border-border">
+              <TabList tabs={tabs} active={tab} label="Playback tables" />
+            </div>
+            <TabPanel value={tab} className="space-y-4">
+              {tab === "queue" || tab === "optimized" ? <OptimizerPanel /> : null}
+              {tab === "sessions" ? <SessionsTable /> : null}
+              {tab === "converting" ? <ConvertingTable /> : null}
+              {tab === "queue" ? <QueueTable encoding={status.data?.state === "encoding"} /> : null}
+              {tab === "optimized" ? <OptimizedTable /> : null}
+              {tab === "learned" ? <LearnedTable /> : null}
+            </TabPanel>
+          </Tabs>
         </section>
       </div>
     </>

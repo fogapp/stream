@@ -42,6 +42,14 @@ module Libraries
     # anyone means to watch.
     SKIPPED_DIRECTORIES = T.let(%w[@eaDir #recycle #snapshot .AppleDouble lost+found].to_set.freeze, T::Set[String])
     SAMPLE = /(\A|[\s._-])sample([\s._-]|\z)/i
+    # What the arr stack and Plex put beside a video: never a video, a
+    # subtitle or a folder, so not worth a round trip to the share each.
+    # A list of what to pass over, not of what to keep: a folder can be
+    # called anything ("Show.Name.2019"), so an unknown extension is looked at.
+    IGNORED_EXTENSIONS = T.let(%w[
+      .nfo .jpg .jpeg .png .gif .webp .tbn .bif .txt .xml .json .db .ini .log .url .lnk .exe
+      .sfv .md5 .par2 .nzb .torrent .rar .zip .7z .partial .part .!qb
+    ].to_set.freeze, T::Set[String])
 
     sig { params(library: Library, subpath: T.nilable(String)).void }
     def initialize(library, subpath: nil)
@@ -134,7 +142,8 @@ module Libraries
         return found.compact
       end
 
-      walker = Walker.new(root, skip: ->(name) { name.start_with?(".") || SKIPPED_DIRECTORIES.include?(name) })
+      walker = Walker.new(root, skip: ->(name) { name.start_with?(".") || SKIPPED_DIRECTORIES.include?(name) },
+        ignore: ->(name) { IGNORED_EXTENSIONS.include?(File.extname(name).downcase) })
       walker.each_file do |path, info|
         name = File.basename(path)
         if Subtitles::Tracks::SIDECAR_EXTENSIONS.key?(File.extname(name).downcase)

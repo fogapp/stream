@@ -65,6 +65,15 @@ export function AddToCollection({ item, member, onChange }: { item: { kind: "mov
   return (
     <Menu label="Add to collection" align="left" icon={<Plus className="h-4 w-4" aria-hidden />} className="self-center">
       <div className="space-y-3">
+        {collections.isPending ? <p className="text-sm text-muted">Loading collections…</p> : null}
+        {collections.isError ? (
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-sm text-negative">Couldn't load collections.</p>
+            <Button variant="ghost" size="sm" onClick={() => void collections.refetch()}>
+              Try again
+            </Button>
+          </div>
+        ) : null}
         {own.length > 0 ? (
           <div className="max-h-56 space-y-2 overflow-y-auto">
             {own.map((collection) => (

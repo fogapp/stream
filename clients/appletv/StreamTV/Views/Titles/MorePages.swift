@@ -5,12 +5,18 @@ import SwiftUI
 struct CardWall: View {
     let cards: [Card]
     var style: CardStyle = .poster
+    /// Called as the last few cards come into view: a wall that pages asks
+    /// for its next page here.
+    var onNearEnd: (() -> Void)?
 
     var body: some View {
         let width = style == .poster ? CardSize.poster.width : CardSize.wide.width
         LazyVGrid(columns: Array(repeating: GridItem(.fixed(width), spacing: Space.cardGap), count: style == .poster ? 5 : 3),
                   alignment: .leading, spacing: 64) {
-            ForEach(cards) { CardLink(card: $0, style: style) }
+            ForEach(Array(cards.enumerated()), id: \.element.id) { index, card in
+                CardLink(card: card, style: style)
+                    .onAppear { if index >= cards.count - 6 { onNearEnd?() } }
+            }
         }
     }
 }
@@ -109,8 +115,17 @@ struct ChannelView: View {
     @Environment(Toasts.self) private var toasts
     let id: String
     @State private var channel: ChannelDetail?
+    /// The channel's videos, newest first, a page at a time
+    /// (GET /channels/:id/videos): a channel of 350 shows all 350, where
+    /// one request of 200 stopped there.
+    @State private var videos: [Card] = []
+    @State private var page = 1
+    @State private var more = false
+    @State private var loadingMore = false
     @State private var error: String?
     @State private var muted = true
+
+    static let per = 60
 
     var body: some View {
         ScrollView {
@@ -126,7 +141,8 @@ struct ChannelView: View {
                         }
                         .buttonStyle(channel.subscribed == true ? .secondary : .primary)
                     }
-                    CardWall(cards: channel.videos, style: .video).padding(.horizontal, Space.margin)
+                    CardWall(cards: videos, style: .video) { Task { await loadMore() } }.padding(.horizontal, Space.margin)
+                    if loadingMore { LoadingState(label: "Loading more…") }
                 }
                 .padding(.bottom, 80)
             } else if let error {
@@ -153,10 +169,40 @@ struct ChannelView: View {
         }
     }
 
+    private func fetch(page: Int) async throws -> [Card] {
+        try await state.api.get("api/v1/channels/\(id)/videos", query: ["sort": "newest", "page": String(page), "per": String(Self.per)])
+    }
+
+    /// The channel and its first page of videos, together.
     private func load() async {
-        do { channel = try await state.api.get("api/v1/channels/\(id)", query: ["per": "200"]) } catch {
+        do {
+            async let detail: ChannelDetail = state.api.get("api/v1/channels/\(id)", query: ["videos": "false"])
+            async let first = fetch(page: 1)
+            let (loaded, cards) = try await (detail, first)
+            channel = loaded
+            videos = cards
+            page = 1
+            more = cards.count == Self.per
+            error = nil
+        } catch is CancellationError {
+        } catch {
             state.handle(error)
-            self.error = error.localizedDescription
+            if channel == nil { self.error = error.localizedDescription }
+        }
+    }
+
+    private func loadMore() async {
+        guard more, !loadingMore else { return }
+        loadingMore = true
+        defer { loadingMore = false }
+        do {
+            let next = try await fetch(page: page + 1)
+            let seen = Set(videos.map(\.id))
+            videos += next.filter { !seen.contains($0.id) }
+            page += 1
+            more = next.count == Self.per
+        } catch {
+            state.handle(error)
         }
     }
 }

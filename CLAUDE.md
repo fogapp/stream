@@ -98,10 +98,11 @@ on disk. Query with `Enum::Value.serialize`; parse params with
   run `as_profile`.
 - Token-in-the-path surfaces sign one row each and live outside `/api`:
   `/media/s` (a playback session), `/media/d` (an offline download),
-  `/media/n` (a remote transcoder's run), `/fog/compute/runs` (a run on one
-  of fog's machines, reached through fog's data route). `/mcp` and
-  `/api/v1/transcoder` authenticate an API token and a node token, and
-  `/fog/compute/transcoders` fog's FOG_API_TOKEN, never a login session.
+  `/media/n` (a remote transcoder's run), `/think/transcode/runs` (a run on
+  one of the machines in think's pools). `/mcp` and `/api/v1/transcoder`
+  authenticate an API token and a node token, never a login session. Stream
+  asks think for that work itself (`Playback::ThinkLink`); nothing of
+  think's calls Stream.
 
 ## Frontend
 
@@ -138,6 +139,9 @@ getting-started text). Consequences:
 
 - **Migrations run in the release phase only, never at boot** — fog overlaps
   two web replicas during a blue-green swap.
+- **A migration never renames a column or table** (`Stream/NoRenameInMigration`):
+  the old release runs against the migrated schema. Add, write both, switch
+  reads, then drop the old one a release later (`ignored_columns` first).
 - `/up` must be unauthenticated, answer <500 within 120s of boot, and not
   depend on the worker or the transcoder.
 - Playback session state lives in Postgres and segments on the shared

@@ -30,11 +30,11 @@ module HomeVideos
       end
     end
 
-    # "On this day": clips taken on today's date in earlier years.
+    # "On this day": clips taken on today's date in earlier years, by the
+    # month and day Postgres keeps on each row (indexed with the household).
     sig { params(scope: T.untyped, today: Date).returns(T.untyped) }
     def self.on_this_day(scope, today = Date.current)
-      scope.where("EXTRACT(MONTH FROM captured_at) = ? AND EXTRACT(DAY FROM captured_at) = ? AND captured_at < ?",
-        today.month, today.day, today.beginning_of_day)
+      scope.where(captured_md: (today.month * 100) + today.day).where(captured_at: ...today.beginning_of_day)
     end
   end
 end

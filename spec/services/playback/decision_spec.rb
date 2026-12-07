@@ -108,6 +108,14 @@ RSpec.describe Playback::Decision do
     expect(decide(media, CHROME, max_height: 2160).video.height).to eq(2160)
   end
 
+  it "converts no taller than this machine could keep up with (EncodeSpeed), and says so" do
+    media = file("/m/a.mkv", MKV, video("hevc", bit_depth: 10, height: 2160, hdr: "hdr10"), audio("aac"))
+    decision = decide(media, CHROME, max_height: 2160, constraints: Playback::Constraints.new(max_height: 1440))
+    expect(decision.video.height).to eq(1440)
+    expect(decision.reasons).to include("1440p: this machine couldn't convert it taller as fast as it plays")
+    expect(decide(media, CHROME, max_height: 2160).reasons.grep(/fast as it plays/)).to be_empty
+  end
+
   it "converts what no browser decodes: MPEG-2, 10-bit H.264" do
     [ file("/m/old.ts", "mpegts", video("mpeg2video", height: 576), audio("mp2")),
       file("/m/anime.mkv", MKV, video("h264", bit_depth: 10), audio("aac")) ].each do |media|

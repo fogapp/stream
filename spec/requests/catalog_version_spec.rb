@@ -4,11 +4,16 @@
 require "rails_helper"
 
 RSpec.describe "Catalog version", type: :request do
+  include ActiveSupport::Testing::TimeHelpers
+
   let(:household) { create_household }
   let(:user) { create_user(household: household) }
   let(:library) { create_library(household: household, roots: build_root) }
 
+  # Each ask a little after the last: tabs asking within a few seconds of
+  # each other share one count.
   def version
+    travel Viewing::Catalog::VERSION_FRESH_FOR + 1.second
     get "/api/v1/catalog_version", headers: auth_headers(user)
     expect(response).to have_http_status(:ok)
     json.fetch("version")
@@ -34,6 +39,18 @@ RSpec.describe "Catalog version", type: :request do
 
     probing.editions.first.media_file.update!(state: "missing")
     expect(version).not_to eq(arrived)
+  end
+
+  it "answers tabs asking together from one count, without asking which profile is watching" do
+    get "/api/v1/catalog_version", headers: auth_headers(user)
+    asked = count_queries { get "/api/v1/catalog_version", headers: auth_headers(user) }
+
+    expect(asked.grep(/editions/)).to be_empty
+    expect(asked.grep(/profiles/)).to be_empty
+    arrive("Late")
+    travel Viewing::Catalog::VERSION_FRESH_FOR + 1.second
+    get "/api/v1/catalog_version", headers: auth_headers(user)
+    expect(json.fetch("version")).to start_with("1.")
   end
 
   it "doesn't move for another household's arrivals" do

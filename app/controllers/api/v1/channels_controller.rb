@@ -33,19 +33,21 @@ module Api
       def show
         images = ArtworkSerializer.index([ channel ])
         counts = Channels::Catalog.counts(current_profile!, [ channel ]).fetch(channel.id, {})
-        scope = Channels::Catalog.watchable_videos(channel.videos)
-        if bool_param(:unwatched)
-          watched = WatchState.finished(current_profile!, "Video")
-          scope = scope.where.not(id: watched.select(:playable_id))
-        end
-        videos = paginate(scope.order(Arel.sql(SORTS.fetch(params[:sort].to_s, SORTS.fetch("newest")))), default_per: 60)
-          .includes(:channel).to_a
+        # videos=false: just the channel, for a page that pages its videos
+        # itself (#videos). Without it, the first page comes along.
+        videos = bool_param(:videos, default: true) ? Channels::Catalog.cards(current_profile!, videos_page) : []
         render json: CatalogSerializer.channel_card(channel, images, counts).merge(
           description: channel.description, url: channel.url, youtube_id: channel.youtube_id,
           subscribed: ChannelSubscription.exists?(profile: current_profile!, channel: channel),
           library: { id: channel.library_id, name: channel.library&.name },
-          videos: Channels::Catalog.cards(current_profile!, videos)
+          videos: videos
         )
+      end
+
+      # The channel's videos a page at a time, sorted and filtered as #show's.
+      sig { void }
+      def videos
+        render json: Channels::Catalog.cards(current_profile!, videos_page)
       end
 
       # Marks every video of the channel watched (or, with watched=false,
@@ -56,8 +58,20 @@ module Api
         finished = WatchState.finished(current_profile!, "Video").select(:playable_id)
         scope = Channels::Catalog.watchable_videos(channel.videos)
         scope = flag ? scope.where.not(id: finished) : scope.where(id: finished)
-        scope.find_each { |video| Playback::Progress.mark(current_profile!, video, watched: flag) }
+        scope.find_in_batches(batch_size: Playback::Progress::MARK_BATCH) { |videos| Playback::Progress.mark_all(current_profile!, videos, watched: flag) }
         head :no_content
+      end
+
+      private
+
+      sig { returns(T::Array[Video]) }
+      def videos_page
+        scope = Channels::Catalog.watchable_videos(channel.videos)
+        if bool_param(:unwatched)
+          watched = WatchState.finished(current_profile!, "Video")
+          scope = scope.where.not(id: watched.select(:playable_id))
+        end
+        paginate(scope.order(Arel.sql(SORTS.fetch(params[:sort].to_s, SORTS.fetch("newest")))), default_per: 60).includes(:channel).to_a
       end
     end
   end

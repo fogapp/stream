@@ -1,6 +1,6 @@
 import { Languages, Settings2 } from "lucide-react";
 import { SPEEDS } from "@/components/player/playerKeymap";
-import { Menu } from "@/components/ui/Menu";
+import { FrameMenu } from "@/components/player/FrameMenu";
 import { Radio } from "@/components/ui/Radio";
 import { Toggle } from "@/components/ui/Toggle";
 import type { Track } from "@/types";
@@ -17,7 +17,7 @@ function trackLabel(track: Track): string {
 export function AudioMenu({ tracks, current, onChoose }: { tracks: Track[]; current: number | null; onChoose: (index: number) => void }) {
   if (tracks.length <= 1) return null;
   return (
-    <Menu label="Audio" placement="above" icon={<Languages className="h-5 w-5" aria-hidden />}>
+    <FrameMenu label="Audio" placement="above" icon={<Languages className="h-5 w-5" aria-hidden />}>
       <div role="radiogroup" aria-label="Audio track" className="space-y-2">
         {tracks.map((track) => (
           <Radio
@@ -31,7 +31,7 @@ export function AudioMenu({ tracks, current, onChoose }: { tracks: Track[]; curr
           />
         ))}
       </div>
-    </Menu>
+    </FrameMenu>
   );
 }
 
@@ -57,7 +57,7 @@ export function SettingsMenu({
   onFillWindow: (fill: boolean) => void;
 }) {
   return (
-    <Menu label="Settings" placement="above" align="right" icon={<Settings2 className="h-5 w-5" aria-hidden />}>
+    <FrameMenu label="Settings" placement="above" align="right" icon={<Settings2 className="h-5 w-5" aria-hidden />}>
       <div className="w-56 space-y-4">
         <div role="radiogroup" aria-label="Speed" className="space-y-2">
           <p className="text-xs font-medium uppercase tracking-wide text-muted">Speed</p>
@@ -69,6 +69,6 @@ export function SettingsMenu({
         <Toggle label="Night mode" hint="Quieter explosions, clearer dialogue." checked={night} disabled={nightDisabled} onChange={(value) => onAudio({ night: value })} />
         {fillWindow !== null ? <Toggle label="Full Width uses the full window" checked={fillWindow} onChange={onFillWindow} /> : null}
       </div>
-    </Menu>
+    </FrameMenu>
   );
 }

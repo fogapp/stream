@@ -34,7 +34,20 @@ module Api
       def movie
         want = Hook::Requests.want_movie(client, provider: params.require(:provider).to_s,
           external_id: params.require(:external_id).to_s)
-        render json: { status: want["status"], explain: want["explain"] }, status: :created
+        render json: HookRequestSerializer.want_json(want), status: :created
+      end
+
+      # The toast that follows a film asked for: Hook's want, by its id.
+      sig { void }
+      def movie_progress
+        render json: Hook::Requests.movie_progress(client, want_id: params.require(:id).to_s)
+      end
+
+      # …and a show's seasons asked for, by Hook's show id.
+      sig { void }
+      def show_progress
+        seasons = Array(params[:season_numbers]).filter_map { |number| Integer(number.to_s, exception: false) }
+        render json: Hook::Requests.show_progress(client, show_id: params.require(:id).to_s, season_numbers: seasons)
       end
 
       # POST: Hook adds the show to its own catalog when it hasn't it yet.

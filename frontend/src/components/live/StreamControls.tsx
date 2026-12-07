@@ -244,7 +244,7 @@ export function StreamControls({
         />
         <div className="flex items-center gap-1 sm:gap-2">
           <PlayPauseButton playing={playing} onToggle={togglePlay} />
-          <IconButton label="Back 10 seconds (j)" size="lg" onClick={() => seekTo(video.currentTime - 10)}>
+          <IconButton label="Back 10 seconds (j)" tooltip={false} size="lg" onClick={() => seekTo(video.currentTime - 10)}>
             <RotateCcw className="h-5 w-5" aria-hidden />
           </IconButton>
           <VolumeControl quiet={quiet} volume={volume} onToggleMute={toggleMute} onVolume={changeVolume} />

@@ -27,6 +27,10 @@ module Playback
     extend T::Sig
 
     class Mismatch < StandardError; end
+    # The run's init segment isn't the one already published: its
+    # fragments can't be played with it. A session carried on here after
+    # its remote transcoder went away starts again instead (Supervisor).
+    class InitMismatch < Mismatch; end
 
     # How far from its GOP's planned start a copied fragment's first frame
     # may be: the keyframe index is in whole milliseconds. Past it, a
@@ -73,13 +77,13 @@ module Playback
       if target.file?
         published = Fragment.tracks(target)
         unless timing(published) == timing(tracks)
-          raise Mismatch, "this run's init segment times its tracks differently from the one already published"
+          raise InitMismatch, "this run's init segment times its tracks differently from the one already published"
         end
         # Another encoder, or the same one set differently (a remote node's
         # run carried on here): its fragments can't be decoded with the
         # published init.
         unless configs(published) == configs(tracks)
-          raise Mismatch, "this run's picture is encoded differently from the one already published"
+          raise InitMismatch, "this run's picture is encoded differently from the one already published"
         end
       else
         FileUtils.mkdir_p(target.dirname)

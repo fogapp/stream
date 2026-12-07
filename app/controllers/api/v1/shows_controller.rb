@@ -130,7 +130,8 @@ module Api
         episodes = Viewing::NextUp.available(series)
         episodes = episodes.where(season_number: params[:season_number].to_i) if params[:season_number].present?
         flag = bool_param(:watched, default: true)
-        episodes.each { |episode| Playback::Progress.mark(current_profile!, episode, watched: flag) }
+        episodes = episodes.to_a.each { |episode| episode.association(:show).target = series }
+        Playback::Progress.mark_all(current_profile!, episodes, watched: flag)
         head :no_content
       end
 

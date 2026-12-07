@@ -11,6 +11,7 @@ import { Checkbox } from "@/components/ui/Checkbox";
 import { FormError } from "@/components/ui/Form";
 import { Input } from "@/components/ui/Input";
 import { BrandMark } from "@/components/layout/BrandMark";
+import { fogSigninUrl, readReturnTo } from "@/fog-ui/fog/return-to";
 import type { SessionResponse, SetupStatus } from "@/types";
 
 /** What a refused fog sign-in says (/login#signin_error=…): fog's own
@@ -27,7 +28,8 @@ const SIGNIN_ERRORS: Record<string, string> = {
  *  fog-backup/1 artifact and recovers the previous instance instead. */
 export function Login() {
   const { signIn, completeSetup, adoptSession, isAuthenticated } = useAuth();
-  const from = (useLocation().state as { from?: string } | null)?.from;
+  // Where a signed-out visit was headed (/login?return_to=…), or "/".
+  const returnTo = readReturnTo(useLocation().search);
   const { data: setup } = useQuery({
     queryKey: keys.session.setup(),
     queryFn: ({ signal }) => api.get<SetupStatus>("/setup", { signal }),
@@ -123,7 +125,7 @@ export function Login() {
   // A successful sign-in (form, passkey, or first-run setup) sets the user;
   // nothing else moves off /login, so this is where the redirect lives —
   // back to wherever a signed-out visit was headed.
-  if (isAuthenticated) return <Navigate to={from?.startsWith("/") ? from : "/"} replace />;
+  if (isAuthenticated) return <Navigate to={returnTo} replace />;
 
   if (restarting) {
     return (
@@ -168,8 +170,7 @@ export function Login() {
                 type="button"
                 className="w-full"
                 onClick={() => {
-                  const to = from?.startsWith("/") && !from.startsWith("//") ? from : "/";
-                  window.location.href = `/auth/oidc/start?${new URLSearchParams({ return_to: to })}`;
+                  window.location.href = fogSigninUrl(returnTo);
                 }}
               >
                 Sign in with fog

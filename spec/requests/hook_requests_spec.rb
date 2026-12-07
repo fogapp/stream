@@ -103,9 +103,115 @@ RSpec.describe "Asking Hook", type: :request do
     post "/api/v1/hook/movies", params: { provider: "tmdb", external_id: "329865" }, headers: auth_headers(member)
 
     expect(response).to have_http_status(:created)
-    expect(json).to eq("status" => "wanted", "explain" => "Hook is looking for it.")
+    expect(json).to eq("id" => "w1", "title" => "Arrival", "status" => "wanted", "explain" => "Hook is looking for it.")
     expect(want).to have_been_made.once
     expect(ActivityEntry.where(event: "request.movie").sole.summary).to eq("#{member.name} asked Hook for Arrival")
+  end
+
+  describe "following what was asked for" do
+    let(:want_id) { "7c1d1d0e-5a52-4d0b-8a41-0f6f0a6b3c11" }
+
+    def hook_want(status, grab: nil)
+      { "id" => want_id, "title" => "Arrival", "status" => status, "movie" => { "tmdb_id" => 329_865 },
+        "explain" => { "sentence" => "SABnzbd is downloading — 25%.", "at" => nil }, "active_grab" => grab }
+    end
+
+    it "passes on the download client's own time left, as Hook last read it" do
+      grab = { "status" => "downloading", "progress" => 25.0, "started_at" => 1.hour.ago.iso8601, "eta_at" => 4.minutes.from_now.iso8601 }
+      stub_request(:get, "#{hook}/api/v1/wants/#{want_id}").to_return(json_body(hook_want("downloading", grab: grab)))
+
+      get "/api/v1/hook/movies/#{want_id}/progress", headers: auth_headers(member)
+
+      expect(json).to include("phase" => "downloading", "progress" => 0.25)
+      expect(json["eta_seconds"]).to be_within(5).of(240)
+    end
+
+    it "says how far a film's download is, and estimates the time left from its pace when the client gives none" do
+      grab = { "status" => "downloading", "progress" => 25.0, "started_at" => 5.minutes.ago.iso8601 }
+      stub_request(:get, "#{hook}/api/v1/wants/#{want_id}").with(headers: asked_by).to_return(json_body(hook_want("downloading", grab: grab)))
+
+      get "/api/v1/hook/movies/#{want_id}/progress", headers: auth_headers(member)
+
+      expect(json).to include("kind" => "movie", "title" => "Arrival", "phase" => "downloading", "progress" => 0.25,
+        "detail" => "SABnzbd is downloading — 25%.", "in_stream_id" => nil, "episodes" => nil, "arrived" => nil)
+      expect(json["eta_seconds"]).to be_within(5).of(900)
+    end
+
+    it "says a film is available once Stream plays it, and where" do
+      library = create_library(household: household, roots: build_root, name: "Movies")
+      held = Movie.create!(household: household, library: library, title: "Arrival", year: 2016, tmdb_id: 329_865)
+      stub_request(:get, "#{hook}/api/v1/wants/#{want_id}").to_return(json_body(hook_want("delivering")))
+
+      get "/api/v1/hook/movies/#{want_id}/progress", headers: auth_headers(member)
+      expect(json).to include("phase" => "finishing", "progress" => 1.0, "in_stream_id" => nil)
+
+      file = MediaFile.create!(household: household, library: library, path: "/films/arrival.mkv", size: 1, mtime: Time.current, state: "probed")
+      held.editions.create!(media_file: file)
+      get "/api/v1/hook/movies/#{want_id}/progress", headers: auth_headers(member)
+      expect(json).to include("phase" => "available", "progress" => 1.0, "in_stream_id" => held.id, "detail" => nil, "eta_seconds" => nil)
+    end
+
+    it "sends a person to the want's page in Hook when Hook needs a look at it" do
+      want = hook_want("needs_review").merge(
+        "explain" => { "sentence" => "Could not confirm the download is this film — needs a look" },
+        "url" => "https://hook.example.internal/wants/#{want_id}")
+      stub_request(:get, "#{hook}/api/v1/wants/#{want_id}").to_return(json_body(want))
+
+      get "/api/v1/hook/movies/#{want_id}/progress", headers: auth_headers(member)
+
+      expect(json).to include("phase" => "stalled", "detail" => "Could not confirm the download is this film — needs a look",
+        "hook_url" => "https://hook.example.internal/wants/#{want_id}")
+    end
+
+    it "passes on only a web address for Hook's page" do
+      stub_request(:get, "#{hook}/api/v1/wants/#{want_id}").to_return(json_body(hook_want("needs_review").merge("url" => "javascript:alert(1)")))
+
+      get "/api/v1/hook/movies/#{want_id}/progress", headers: auth_headers(member)
+
+      expect(json).to include("phase" => "stalled", "hook_url" => nil)
+    end
+
+    # Season 1: one episode in Stream, one riding on a pack; the pack's
+    # progress and time left are the episode's.
+    it "counts a show's asked seasons against Stream, with what is downloading" do
+      held_show(1 => [ 1 ])
+      show = hook_show
+      show["seasons"][1]["episodes"][1]["wants"] = [ { "want_id" => SecureRandom.uuid, "status" => "downloading",
+        "active_grab" => { "status" => "downloading", "riding" => true, "progress" => 50.0, "started_at" => 1.hour.ago.iso8601,
+                           "eta_at" => 2.minutes.from_now.iso8601 } } ]
+      stub_request(:get, "#{hook}/api/v1/shows/#{show_id}").with(headers: asked_by).to_return(json_body(show))
+
+      get "/api/v1/hook/shows/#{show_id}/progress", params: { season_numbers: [ 1 ] }, headers: auth_headers(member)
+
+      expect(json).to include("kind" => "show", "title" => "Severance", "phase" => "downloading", "progress" => 0.75,
+        "episodes" => { "total" => 2, "in_stream" => 1 }, "in_stream_id" => Show.sole.id, "arrived" => nil)
+      expect(json["eta_seconds"]).to be_within(5).of(120)
+    end
+
+    # Season 1 was here before anyone asked; Hook fetched the specials and
+    # two of season 2, and one of those isn't in Stream yet.
+    it "says which season what Hook fetched is in, and which of its episodes" do
+      held_show(0 => [ 1 ], 1 => [ 1, 2 ], 2 => [ 1, 3 ])
+      show = hook_show
+      fulfilled = [ { "want_id" => SecureRandom.uuid, "status" => "fulfilled" } ]
+      show["seasons"][0]["episodes"][0]["wants"] = fulfilled
+      show["seasons"][2]["episodes"] = [ episode(2, 1, wants: fulfilled), episode(2, 2, wants: [ { "status" => "wanted" } ]),
+                                         episode(2, 3, wants: fulfilled) ]
+      stub_request(:get, "#{hook}/api/v1/shows/#{show_id}").to_return(json_body(show))
+
+      get "/api/v1/hook/shows/#{show_id}/progress", headers: auth_headers(member)
+
+      expect(json).to include("phase" => "looking", "arrived" => { "season_number" => 2, "episode_numbers" => [ 1, 3 ] })
+    end
+
+    it "refuses an id that isn't Hook's, and whoever may not ask" do
+      get "/api/v1/hook/movies/not-an-id/progress", headers: auth_headers(member)
+      expect(json["errors"]).to eq([ "That isn't one of Hook's wants" ])
+
+      guest = create_user(household: household, role: "guest")
+      get "/api/v1/hook/movies/#{want_id}/progress", headers: auth_headers(guest)
+      expect(response).to have_http_status(:forbidden)
+    end
   end
 
   it "passes Hook's refusal on in its own words" do

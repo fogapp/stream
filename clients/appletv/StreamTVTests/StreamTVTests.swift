@@ -253,6 +253,21 @@ final class StreamTVTests: XCTestCase {
         XCTAssertEqual(PlayerModel.skipTitle("recap"), "Skip recap")
     }
 
+    // A YouTube video whose last chapter has no end (info.json left it
+    // open) still decodes, and the open chapter runs to the end.
+    func testDecodesAnOpenLastChapter() throws {
+        let json = """
+        {"id":"s","method":"direct","source":{"kind":"file","url":"/media/s/t/original.mp4"},"progress_url":"/media/s/t/progress",
+         "resume_at":0,"duration_seconds":300,"subtitles":[],"markers":[],
+         "chapters":[{"start":0,"end":60,"title":"Intro"},{"start":60,"end":null,"title":"The rest"}]}
+        """
+        let session = try decoder.decode(PlaybackSession.self, from: Data(json.utf8))
+        let chapters = try XCTUnwrap(session.chapters)
+        XCTAssertNil(chapters.last?.end)
+        XCTAssertEqual(PlayerModel.chapter(in: chapters, at: 30)?.title, "Intro")
+        XCTAssertEqual(PlayerModel.chapter(in: chapters, at: 299)?.title, "The rest")
+    }
+
     // A play carried on a rung down says
     // what it fell from, and AVPlayer's errors are classed the way Stream
     // falls back by.

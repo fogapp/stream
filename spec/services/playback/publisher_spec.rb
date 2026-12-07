@@ -41,7 +41,7 @@ RSpec.describe Playback::Publisher do
     made = run("copy", extra: %w[-c:v copy])
     tracks = Playback::Fragment.tracks(made.join("init.mp4"))
     expect(tracks.map(&:video)).to eq([ true, false ])
-    starts = (0..3).map { |index| Playback::Fragment.video_span_ms(made.join("gop-#{index}.m4s"), tracks)&.first }
+    starts = (0..3).map { |index| Playback::Fragment.span_ms(Playback::Fragment.runs(made.join("gop-#{index}.m4s")), tracks)&.first }
     starts.zip(keyframes).each { |start, keyframe| expect(start).to be_within(2).of(keyframe) }
     expect(Playback::Fragment.runs(made.join("gop-1.m4s")).map(&:samples)).to all(be_positive)
   end
@@ -145,7 +145,7 @@ RSpec.describe Playback::Publisher do
     @film = open
     made = run("open", extra: %w[-c:v copy])
     tracks = Playback::Fragment.tracks(made.join("init.mp4"))
-    starts = (0...keyframes.size).map { |index| Playback::Fragment.video_span_ms(made.join("gop-#{index}.m4s"), tracks)&.first }
+    starts = (0...keyframes.size).map { |index| Playback::Fragment.span_ms(Playback::Fragment.runs(made.join("gop-#{index}.m4s")), tracks)&.first }
     expect(starts.zip(keyframes).map { |start, keyframe| T.must(start) - keyframe }.min).to be < -Playback::SegmentPlan::ROUNDING_MS
 
     publisher = described_class.new(session_id: session_id, variant: 0, plan: open_plan)

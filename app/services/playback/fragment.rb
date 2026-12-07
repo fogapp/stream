@@ -87,14 +87,10 @@ module Playback
       runs
     end
 
-    # Where the fragment's picture starts and where it ends, in
+    # Where a fragment's picture starts and where it ends, from its runs, in
     # milliseconds on the file's own timeline: what of the film it covers
     # (Publisher). The end is nil when its boxes don't say how long its
     # samples last.
-    sig { params(path: T.any(String, Pathname), tracks: T::Array[Track]).returns(T.nilable([ Integer, T.nilable(Integer) ])) }
-    def self.video_span_ms(path, tracks) = span_ms(runs(path), tracks)
-
-    # The same, from a fragment's runs already read.
     sig { params(runs: T::Array[Run], tracks: T::Array[Track]).returns(T.nilable([ Integer, T.nilable(Integer) ])) }
     def self.span_ms(runs, tracks)
       video = tracks.find(&:video)

@@ -15,7 +15,14 @@ ENV["GLASS_PROCESS"] ||= "transcoder"
 require_relative "../config/environment"
 
 $stdout.sync = true
-log = ->(message) { puts "[transcoder #{Time.current.strftime('%H:%M:%S')}] #{message}" }
+# Through Rails.logger, so each line reaches Glass with the web's and the
+# worker's (its log sink); printed too where that logger doesn't already
+# write to the terminal (development's goes to log/development.log).
+to_terminal = !ActiveSupport::Logger.logger_outputs_to?(Rails.logger, $stdout, STDOUT)
+log = lambda do |message|
+  Rails.logger.info("[transcoder] #{message}")
+  puts "[transcoder #{Time.current.strftime('%H:%M:%S')}] #{message}" if to_terminal
+end
 # The encoder this machine has, found once here and shared with web
 # (Playback::Encoders.kind), then checked again every hour.
 encoder = Playback::Encoders.probe!
@@ -82,11 +89,59 @@ publisher = Thread.new do
   end
 end
 
+# think's pools (Playback::ThinkLink): Stream asks think a few times a second
+# while it has runs there, and once a second otherwise, which keeps each
+# pool's transcoder online and its room fresh. Without think connected
+# there's nothing to ask. When think doesn't answer, its transcoders go
+# quiet and their sessions carry on here.
+if Playback::ThinkLink.configured?
+  Thread.new do
+    said = nil
+    until stop
+      begin
+        wait = ActiveRecord::Base.connection_pool.with_connection { Playback::ThinkLink.tick }
+        log.call("think is answering again") if said
+        said = nil
+        Playback::ThinkLink.wait(wait)
+      rescue StandardError => e
+        message = "think: #{e.class}: #{e.message}"
+        log.call(message) if message != said
+        said = message
+        sleep 2
+      end
+    end
+  end
+end
+
+# Housekeeping, every few seconds — reaping runs, stopping idle ones, the
+# optimizer, the heartbeat — on a thread of its own, so a seek arriving
+# meanwhile is answered at once rather than after all of it: the tick
+# holds the runs a step at a time (Supervisor#tick), and the optimizer and
+# heartbeat not at all.
+TICK_EVERY = 5
+relays_converting = false
+housekeeper = Thread.new do
+  until stop
+    ticked = Time.current
+    begin
+      ActiveRecord::Base.connection_pool.with_connection do
+        supervisor.tick
+        busy = supervisor.busy? || relays_converting
+        optimizer.tick(busy: busy)
+        Playback::TranscoderHeartbeat.beat!(encoder: encoder, busy: busy)
+      end
+    rescue StandardError => e
+      log.call("tick failed: #{e.class}: #{e.message}")
+      Rails.error.report(e, handled: true, source: "transcoder")
+    end
+    sleep 0.5 while !stop && Time.current - ticked < TICK_EVERY
+  end
+end
+
 # A lost database connection (a Postgres restart, a network blip) is
 # reconnected and listened on again; the runs carry on meanwhile.
 # It used to end the process, and with
 # it every run.
-last_tick = Time.at(0)
 begin
   until stop
     ActiveRecord::Base.connection_pool.with_connection do |connection|
@@ -98,6 +153,7 @@ begin
         raw.wait_for_notify([ supervisor.next_due_in || 0.5, 0.5 ].min) do |_channel, _pid, payload|
           request = JSON.parse(payload.to_s)
           next relays.request(request["relay"].to_s) if request.key?("relay")
+          next supervisor.watching(request["watching"].to_s) if request.key?("watching")
 
           supervisor.request(request.fetch("session").to_s, request.fetch("gop").to_i, request.fetch("variant", 0).to_i,
             resent: request["resent"] == true)
@@ -111,23 +167,22 @@ begin
           log.call("restart failed: #{e.class}: #{e.message}")
           Rails.error.report(e, handled: true, source: "transcoder")
         end
+        # A crashed or hung ffmpeg here is found within a second, not at
+        # the next tick: its player is waiting on it.
+        begin
+          supervisor.check_local
+        rescue StandardError => e
+          log.call("run check failed: #{e.class}: #{e.message}")
+          Rails.error.report(e, handled: true, source: "transcoder")
+        end
         begin
           relays.tick
+          # Read here, where the relays are kept: housekeeping only reads this.
+          relays_converting = relays.converting?
         rescue StandardError => e
           log.call("live relays failed: #{e.class}: #{e.message}")
           Rails.error.report(e, handled: true, source: "transcoder")
         end
-        next if Time.current - last_tick < 5
-
-        begin
-          supervisor.tick
-          optimizer.tick(busy: supervisor.busy? || relays.converting?)
-          Playback::TranscoderHeartbeat.beat!(encoder: encoder, busy: supervisor.busy? || relays.converting?)
-        rescue StandardError => e
-          log.call("tick failed: #{e.class}: #{e.message}")
-          Rails.error.report(e, handled: true, source: "transcoder")
-        end
-        last_tick = Time.current
       end
     rescue PG::Error, ActiveRecord::ConnectionNotEstablished, ActiveRecord::StatementInvalid => e
       raise unless e.is_a?(PG::Error) || e.cause.is_a?(PG::Error) || e.is_a?(ActiveRecord::ConnectionNotEstablished)
@@ -142,6 +197,7 @@ ensure
   stop = true
   sweeper.join(2)
   publisher.join(2)
+  housekeeper.join(10)
   optimizer.stop
   supervisor.stop_all
   relays.stop_all

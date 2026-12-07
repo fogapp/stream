@@ -146,8 +146,8 @@ under 120 s.
 ### R5 — Hygiene from the triage (web)
 
 - Subtitles: a track the one-pass read hasn't reached is taken out by
-  `ExtractSubtitleTrackJob` on a `subtitles` queue (one at a time, never
-  held while watching). The request waits 15 s, then answers 503 +
+  `ExtractSubtitleTrackJob` on a `subtitles` queue (never held while
+  watching; one per track, on the worker the quick queues share). The request waits 15 s, then answers 503 +
   `Retry-After: 10`; the web loader and the tvOS picker ask again for up to
   15 minutes. A failed extraction is marked beside the track and answered
   422 at once for an hour.

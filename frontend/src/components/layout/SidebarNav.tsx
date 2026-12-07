@@ -1,6 +1,6 @@
-import { createContext, useContext, useState, type ComponentType, type ReactNode } from "react";
-import { NavLink, useNavigate } from "react-router-dom";
-import { ArrowDown, ArrowUp, ChevronRight, Eye, EyeOff, RefreshCw, Search, Settings as SettingsIcon } from "lucide-react";
+import { useState, type ComponentType, type ReactNode } from "react";
+import { NavLink, useLocation, useNavigate } from "react-router-dom";
+import { ArrowDown, ArrowUp, ChevronRight, Eye, EyeOff, MoreHorizontal, RefreshCw, Search, Settings as SettingsIcon } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/api/client";
 import { keys } from "@/lib/queryKeys";
@@ -10,6 +10,15 @@ import { useAuth } from "@/hooks/useAuth";
 import { ActionMenu, ActionMenuItem, ActionMenuSeparator } from "@/components/ui/ActionMenu";
 import { toast } from "@/components/ui/Toast";
 import type { Library, SidebarLayout } from "@/types";
+import {
+  SidebarGroup,
+  SidebarGroupLabel,
+  SidebarMenu,
+  SidebarMenuAction,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  useSidebar,
+} from "@/fog-ui/ui/sidebar";
 
 export interface SidebarItem {
   /** What the profile's arrangement calls it: `live`, `library:<id>`. */
@@ -23,15 +32,32 @@ export interface SidebarItem {
 
 const EMPTY: SidebarLayout = { order: [], hidden: [] };
 
-/** True when the desktop sidebar is folded to its icons: labels go to screen readers and tooltips. */
-export const SidebarCollapsed = createContext(false);
+/** Rows are muted until hovered, and the current page wears the primary tint, as Stream's sidebar always has. */
+const ROW = "text-muted hover:text-foreground data-[active=true]:bg-primary/10 data-[active=true]:text-primary";
+
+/** True when the sidebar is folded to its icons (never in the phone's sheet). */
+function useFolded() {
+  const { state, isMobile } = useSidebar();
+  return state === "collapsed" && !isMobile;
+}
 
 /**
- * The sidebar's links below Home, in the order this profile put them. Each
- * has a "…" (on hover, or always on a touch screen) to move or hide it —
- * and, for an admin, to scan a library. Hidden ones wait under "More".
+ * Home, then the sidebar's links in the order this profile put them. Each
+ * has a "…" (shadcn's SidebarMenuAction: on hover, or always on a touch
+ * screen) to move or hide it — and, for an admin, to scan a library.
+ * Hidden ones wait in a "More" group that folds open.
  */
-export function SidebarNav({ items, loading = false }: { items: SidebarItem[]; loading?: boolean }) {
+export function SidebarNav({
+  home,
+  items,
+  loading = false,
+  onNavigate,
+}: {
+  home: Pick<SidebarItem, "to" | "label" | "icon" | "end">;
+  items: SidebarItem[];
+  loading?: boolean;
+  onNavigate: () => void;
+}) {
   const queryClient = useQueryClient();
   const sidebar = useQuery({ queryKey: keys.sidebar.layout(), queryFn: ({ signal }) => api.get<SidebarLayout>("/sidebar", { signal }) });
   const layout = sidebar.data ?? EMPTY;
@@ -42,7 +68,8 @@ export function SidebarNav({ items, loading = false }: { items: SidebarItem[]; l
     onSettled: () => queryClient.invalidateQueries({ queryKey: keys.sidebar.all }),
   });
   const [moreOpen, setMoreOpen] = useState(false);
-  const collapsed = useContext(SidebarCollapsed);
+  // Folded to icons there's no room for the More heading; the hidden ones stay hidden.
+  const folded = useFolded();
 
   const arranged = arrange(items, layout.order);
   const shown = arranged.filter((item) => !layout.hidden.includes(item.key));
@@ -56,48 +83,52 @@ export function SidebarNav({ items, loading = false }: { items: SidebarItem[]; l
     show: (key) => save.mutate({ order: shownKeys, hidden: layout.hidden.filter((hiddenKey) => hiddenKey !== key) }),
   };
 
-  // Nothing until the libraries and this profile's order are in: rows that
-  // arrive all at once don't move, where the static links drawn first and
-  // pushed down by each library were the layout shift on every page load.
-  if (loading || sidebar.isPending) return null;
+  // Nothing below Home until the libraries and this profile's order are in:
+  // rows that arrive all at once don't move, where the static links drawn
+  // first and pushed down by each library were the layout shift on every
+  // page load.
+  const ready = !loading && !sidebar.isPending;
 
   return (
     <>
-      {shown.map((item, index) => (
-        <SidebarRow key={item.key} item={item}>
-          {(close) => (
-            <>
-              <ActionMenuItem icon={<ArrowUp className="h-4 w-4" aria-hidden />} disabled={index === 0} onSelect={() => (actions.move(item.key, -1), close())}>
-                Move up
-              </ActionMenuItem>
-              <ActionMenuItem icon={<ArrowDown className="h-4 w-4" aria-hidden />} disabled={index === shown.length - 1} onSelect={() => (actions.move(item.key, 1), close())}>
-                Move down
-              </ActionMenuItem>
-              <ActionMenuItem icon={<EyeOff className="h-4 w-4" aria-hidden />} onSelect={() => (actions.hide(item.key), close())}>
-                Hide from sidebar
-              </ActionMenuItem>
-              {item.library ? <LibraryActions library={item.library} close={close} /> : null}
-            </>
-          )}
-        </SidebarRow>
-      ))}
-      {hidden.length > 0 ? (
-        <div className="pt-2">
-          <button
-            type="button"
-            aria-expanded={moreOpen}
-            onClick={() => setMoreOpen((open) => !open)}
-            title={collapsed ? `More (${hidden.length})` : undefined}
-            className={cn(
-              "flex w-full items-center gap-2.5 rounded-[var(--radius-control)] px-3 py-2 text-xs font-medium uppercase tracking-wide text-muted hover:text-foreground",
-              collapsed && "justify-center px-0",
-            )}
-          >
-            <ChevronRight className={cn("h-4 w-4 transition-transform", moreOpen && "rotate-90")} aria-hidden />
-            <span className={cn(collapsed && "sr-only")}>More ({hidden.length})</span>
-          </button>
-          {moreOpen
-            ? hidden.map((item) => (
+      <SidebarGroup>
+        <SidebarMenu>
+          <SidebarMenuItem>
+            <SidebarLink item={home} onNavigate={onNavigate} />
+          </SidebarMenuItem>
+          {ready
+            ? shown.map((item, index) => (
+                <SidebarRow key={item.key} item={item}>
+                  {(close) => (
+                    <>
+                      <ActionMenuItem icon={<ArrowUp className="h-4 w-4" aria-hidden />} disabled={index === 0} onSelect={() => (actions.move(item.key, -1), close())}>
+                        Move up
+                      </ActionMenuItem>
+                      <ActionMenuItem icon={<ArrowDown className="h-4 w-4" aria-hidden />} disabled={index === shown.length - 1} onSelect={() => (actions.move(item.key, 1), close())}>
+                        Move down
+                      </ActionMenuItem>
+                      <ActionMenuItem icon={<EyeOff className="h-4 w-4" aria-hidden />} onSelect={() => (actions.hide(item.key), close())}>
+                        Hide from sidebar
+                      </ActionMenuItem>
+                      {item.library ? <LibraryActions library={item.library} close={close} /> : null}
+                    </>
+                  )}
+                </SidebarRow>
+              ))
+            : null}
+        </SidebarMenu>
+      </SidebarGroup>
+      {ready && hidden.length > 0 && !folded ? (
+        <SidebarGroup>
+          <SidebarGroupLabel asChild className="hover:text-sidebar-foreground">
+            <button type="button" aria-expanded={moreOpen} onClick={() => setMoreOpen((open) => !open)}>
+              <span className="truncate">More ({hidden.length})</span>
+              <ChevronRight className={cn("ml-1 transition-transform", moreOpen && "rotate-90")} aria-hidden />
+            </button>
+          </SidebarGroupLabel>
+          {moreOpen ? (
+            <SidebarMenu>
+              {hidden.map((item) => (
                 <SidebarRow key={item.key} item={item}>
                   {(close) => (
                     <>
@@ -108,9 +139,10 @@ export function SidebarNav({ items, loading = false }: { items: SidebarItem[]; l
                     </>
                   )}
                 </SidebarRow>
-              ))
-            : null}
-        </div>
+              ))}
+            </SidebarMenu>
+          ) : null}
+        </SidebarGroup>
       ) : null}
     </>
   );
@@ -122,46 +154,36 @@ interface ItemActions {
   show: (key: string) => void;
 }
 
-export function SidebarLink({ item, className }: { item: Pick<SidebarItem, "to" | "label" | "icon" | "end">; className?: string }) {
-  const { to, icon: Icon, end } = item;
-  const collapsed = useContext(SidebarCollapsed);
+export function SidebarLink({ item, onNavigate }: { item: Pick<SidebarItem, "to" | "label" | "icon" | "end">; onNavigate?: () => void }) {
+  const { to, icon: Icon, end, label } = item;
+  const { pathname } = useLocation();
+  const active = end ? pathname === to : pathname === to || pathname.startsWith(`${to}/`);
   return (
-    <NavLink
-      to={to}
-      end={end}
-      title={collapsed ? item.label : undefined}
-      className={({ isActive }) =>
-        cn(
-          "flex items-center gap-2.5 rounded-[var(--radius-control)] px-3 py-2.5 text-sm lg:py-2",
-          isActive ? "bg-primary/10 font-medium text-primary" : "text-muted hover:bg-surface-raised hover:text-foreground",
-          className,
-          collapsed && "justify-center px-0",
-        )
-      }
-    >
-      <Icon className="h-4 w-4 shrink-0" aria-hidden />
-      <span className={cn("min-w-0 truncate", collapsed && "sr-only")}>{item.label}</span>
-    </NavLink>
+    <SidebarMenuButton asChild isActive={active} tooltip={label} className={ROW}>
+      <NavLink to={to} end={end} onClick={onNavigate}>
+        <Icon className="h-4 w-4 shrink-0" aria-hidden />
+        <span>{label}</span>
+      </NavLink>
+    </SidebarMenuButton>
   );
 }
 
 function SidebarRow({ item, children }: { item: SidebarItem; children: (close: () => void) => ReactNode }) {
+  const { setOpenMobile } = useSidebar();
+  // Following a link closes the phone's sheet; on a wider screen this is a no-op.
+  const closeSheet = () => setOpenMobile(false);
   // The rail has no room for a "…"; expanding the sidebar brings it back.
-  if (useContext(SidebarCollapsed)) return <SidebarLink item={item} />;
+  const collapsed = useFolded();
   return (
-    <div className="group relative">
-      <SidebarLink item={item} className="pr-10" />
-      {/* Shown on hover or focus where there's a pointer; always on a touch screen. */}
-      <ActionMenu
-        label={`More for ${item.label}`}
-        className={cn(
-          "absolute right-1 top-1/2 h-7 w-7 -translate-y-1/2 rounded-[var(--radius-control)] bg-transparent text-muted hover:bg-surface hover:text-foreground",
-          "opacity-0 group-hover:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100 [@media(hover:none)]:opacity-100",
-        )}
-      >
-        {children}
-      </ActionMenu>
-    </div>
+    <SidebarMenuItem>
+      <SidebarLink item={item} onNavigate={closeSheet} />
+      {collapsed ? null : (
+        // Shown on hover or focus where there's a pointer; always on a touch screen.
+        <ActionMenu label={`More for ${item.label}`} trigger={<SidebarMenuAction showOnHover><MoreHorizontal aria-hidden /></SidebarMenuAction>}>
+          {children}
+        </ActionMenu>
+      )}
+    </SidebarMenuItem>
   );
 }
 

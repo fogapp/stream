@@ -52,6 +52,9 @@ module Viewing
       end
     end
 
+    sig { returns(Profile) }
+    attr_reader :profile
+
     # What's known of this profile's progress through one title.
     sig { params(title: Title).returns(T.nilable(WatchState)) }
     def state(title) = @watch[title.id]

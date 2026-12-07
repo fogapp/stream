@@ -84,9 +84,28 @@ class AnalysisRun < ApplicationRecord
     find_by(**owner_of(subject), step: step.serialize)&.update!(status: Status::Pending.serialize)
   end
 
-  sig { params(duration_ms: Integer, tool_version: T.nilable(String)).void }
-  def succeed!(duration_ms:, tool_version: nil)
-    update!(status: Status::Succeeded.serialize, finished_at: Time.current, duration_ms: duration_ms,
+  # How long a step worked, apart from the time its reads stood still for
+  # someone watching (ToolRunner's hold): duration_ms is the work, held_ms
+  # the wait, so a slow step is told from one that waited for an idle house.
+  class Stopwatch
+    extend T::Sig
+
+    sig { void }
+    def initialize
+      @started = T.let(Process.clock_gettime(Process::CLOCK_MONOTONIC).to_f, Float)
+      @held_before = T.let(ToolRunner.held_seconds, Float)
+    end
+
+    sig { returns(Integer) }
+    def held_ms = ((ToolRunner.held_seconds - @held_before) * 1000).round
+
+    sig { returns(Integer) }
+    def work_ms = [ (((Process.clock_gettime(Process::CLOCK_MONOTONIC).to_f - @started) * 1000).round - held_ms), 0 ].max
+  end
+
+  sig { params(duration_ms: Integer, tool_version: T.nilable(String), held_ms: T.nilable(Integer)).void }
+  def succeed!(duration_ms:, tool_version: nil, held_ms: nil)
+    update!(status: Status::Succeeded.serialize, finished_at: Time.current, duration_ms: duration_ms, held_ms: held_ms,
       tool_version: self.class.short_version(tool_version), error: nil, consecutive_failures: 0)
     Glass.increment("analysis.runs", tags: { step: step_enum.serialize, status: Status::Succeeded.serialize })
     Glass.timing("analysis.duration", duration_ms, tags: { step: step_enum.serialize })
@@ -110,14 +129,14 @@ class AnalysisRun < ApplicationRecord
   end
   def self.track(subject, step, tool_version: nil, &block)
     run = begin!(subject, step)
-    started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    watch = Stopwatch.new
     begin
       result = yield
     rescue StandardError => e
       run.fail!(e)
       raise
     end
-    run.succeed!(duration_ms: ((Process.clock_gettime(Process::CLOCK_MONOTONIC) - started) * 1000).round, tool_version: tool_version)
+    run.succeed!(duration_ms: watch.work_ms, held_ms: watch.held_ms, tool_version: tool_version)
     result
   end
 

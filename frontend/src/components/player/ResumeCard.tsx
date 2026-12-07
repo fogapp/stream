@@ -40,11 +40,11 @@ export function ResumeCard({
       {item.still ? <img src={item.still} alt="" className="absolute inset-0 h-full w-full object-contain" draggable={false} /> : null}
       <div className="absolute inset-0 flex flex-col justify-between bg-gradient-to-t from-background via-background/40 to-background/60">
         <div className="flex gap-1 p-2">
-          <IconButton label="Move or resize" data-drag-handle className="cursor-grab" onKeyDown={mini.onKeyDown}>
+          <IconButton label="Move or resize" tooltip={false} data-drag-handle className="cursor-grab" onKeyDown={mini.onKeyDown}>
             <Move className="h-4 w-4" aria-hidden />
           </IconButton>
           <span className="flex-1" />
-          <IconButton label="Dismiss" onClick={onDismiss}>
+          <IconButton label="Dismiss" tooltip={false} onClick={onDismiss}>
             <X className="h-4 w-4" aria-hidden />
           </IconButton>
         </div>

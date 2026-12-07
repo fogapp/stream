@@ -187,6 +187,8 @@ module Playback
       # nowhere else, at this bitrate.
       const :variant_keyframes, T::Boolean, default: false
       const :variant_bitrate, T.nilable(Integer), default: nil
+      # Converted on a CPU that fell behind (EncodeSpeed): a faster preset.
+      const :faster, T::Boolean, default: false
 
       sig { params(video: T::Hash[String, T.untyped]).returns(VideoPlan) }
       def self.from(video)
@@ -208,6 +210,7 @@ module Playback
       input ||= Input.file(file.path)
       decision = session.decision
       video = VideoPlan.from(decision.fetch("video"))
+      video = video.with(faster: true) if session.constraints.faster
       height = variant&.height
       # A smaller version: the same picture converted to its height, with a
       # keyframe wherever the original has one and nowhere else, so its GOPs
@@ -302,11 +305,6 @@ module Playback
     end
 
     sig do
-      params(video: VideoPlan, start: Float, profile: Encoders::Profile, every: Float, trim_at: T.nilable(Float)).returns(T::Array[String])
-    end
-    def self.video_args(video, start, profile, every, trim_at: nil) = video_coding(video, start, profile, every, trim_at: trim_at).args
-
-    sig do
       params(video: VideoPlan, start: Float, profile: Encoders::Profile, every: Float, trim_at: T.nilable(Float)).returns(Coding)
     end
     def self.video_coding(video, start, profile, every, trim_at: nil)
@@ -338,9 +336,8 @@ module Playback
       # encoder adds none of its own), so its fragments are the original's GOPs.
       keyframes = video.variant_keyframes ? "source" : grid_keyframes(every)
       encoding = EncoderArgs.for(profile.kind, height: height, keyframes: keyframes, quality: EncoderArgs::Quality::Live,
-        tonemap: hardware_tonemap ? true : false)
+        tonemap: hardware_tonemap ? true : false, faster: video.faster)
       codec = encoding.codec
-      codec += %w[-g 1000000] if video.variant_keyframes
       rate = video.variant_bitrate
       codec += [ "-b:v", "#{rate}k", "-maxrate", "#{rate}k", "-bufsize", "#{rate * 2}k" ] if rate
       Coding.new(picture: picture, output: encoding.filters, codec: codec)
@@ -401,14 +398,6 @@ module Playback
       elsif height >= 700 then 4_000
       else 1_500
       end
-    end
-
-    # Scaling on the media engine (the picture uploaded to it first), and
-    # with tonemap, HDR made BT.709 SDR on the way.
-    sig { params(height: Integer, tonemap: T::Boolean).returns(String) }
-    def self.scale_vt(height, tonemap)
-      colour = tonemap ? ":color_matrix=bt709:color_primaries=bt709:color_transfer=bt709" : ""
-      "scale_vt=w=-2:h=#{height}#{colour}"
     end
 
     # A ceiling for the encoder, generous for a LAN.

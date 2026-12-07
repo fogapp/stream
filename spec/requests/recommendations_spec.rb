@@ -34,6 +34,29 @@ RSpec.describe "Recommendations and smart collections", type: :request do
     expect(json.map { |card| card["title"] }).not_to include("Heat")
   end
 
+  it "lets the index keep scanning past what the profile can't see, nearest first" do
+    statements = []
+    callback = ->(*, payload) { statements << payload[:sql] }
+    ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+      get "/api/v1/movies/#{heat.id}/similar", headers: headers
+    end
+
+    expect(statements).to include("SET LOCAL hnsw.iterative_scan = strict_order")
+    expect(json.map { |card| card["title"] }).to eq(%w[Collateral Paddington].first(json.size))
+  end
+
+  it "widens the index's search instead on a pgvector before 0.8" do
+    allow(Vectors).to receive(:iterative_scan?).and_return(false)
+    statements = []
+    callback = ->(*, payload) { statements << payload[:sql] }
+    ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+      get "/api/v1/movies/#{heat.id}/similar", headers: headers
+    end
+
+    expect(statements).to include("SET LOCAL hnsw.ef_search = #{Vectors::EF_SEARCH}")
+    expect(json.map { |card| card["title"] }.first).to eq("Collateral")
+  end
+
   it "gives a title in Because you watched its real progress and what's left of a show" do
     tv = create_library(household: household, roots: build_root, kind: "shows", name: "TV")
     series = ->(title) do

@@ -214,7 +214,7 @@ module Catalog
     sig { params(show: Show, parsed: Media::NameParser::Parsed).returns(T::Array[Episode]) }
     def place_episodes(show, parsed)
       season_number = parsed.season
-      fetch_season(show, season_number) if season_number
+      fetch_season(show, season_number, parsed.episodes) if season_number
 
       air_date = parsed.air_date
       if parsed.episodes.empty? && air_date
@@ -234,15 +234,18 @@ module Catalog
     end
 
     # Once per show and season: a season already filled from TMDB is not
-    # asked again (metadata refresh is its own job).
-    sig { params(show: Show, number: Integer).void }
-    def fetch_season(show, number)
+    # asked again (metadata refresh is its own job) — unless this file is an
+    # episode TMDB hadn't listed when the season was read, as each week's new
+    # one is. What TMDB still doesn't have, RetryEpisodeDetailsJob asks after.
+    sig { params(show: Show, number: Integer, episodes: T::Array[Integer]).void }
+    def fetch_season(show, number, episodes)
       client = @client
       tmdb_id = show.tmdb_id
       return if client.nil? || tmdb_id.nil? || show.match_state_enum != Matchable::State::Matched
 
       existing = show.seasons.find_by(season_number: number)
-      return if existing && existing.episodes.where.not(tmdb_id: nil).exists?
+      known = existing ? existing.episodes.where.not(tmdb_id: nil) : nil
+      return if known&.exists? && known.where(episode_number: episodes).count == episodes.size
 
       Metadata.apply_season(show, client.season(tmdb_id, number))
     rescue Tmdb::Client::Error => e

@@ -4,17 +4,6 @@
 # fog tells Stream when a folder it mounts changes (POST /fog/files/changed
 # → the libraries reading it scan), and Settings › Libraries offers the
 # folders fog mounts as libraries (GET /app/v1/files/mounts).
-# fog-compute/1 (fog:docs/compute-contract.md): fog offers each pool of
-# machines paired with it (System › Compute) as one transcoder of Stream's,
-# "fog · VideoToolbox", and runs its conversions on whichever machine has
-# room (FogComputeController). Live sessions are interactive; optimized
-# versions batch, which fog stops for a viewer when it has to.
-compute:
-  contract: fog-compute/1
-  video:
-    classes: [interactive, batch]
-    blurb: Live conversions and optimized versions run on fog's transcoders when a machine has room.
-
 files:
   contract: fog-files/1
 
@@ -97,6 +86,15 @@ integrations:
   # glass gem reads at boot. Hook's `library` sets HOOK_URL and
   # HOOK_API_TOKEN, a token that may search and ask Hook for films and
   # television as the person using Stream (Hook::Client, PROPOSAL §7.9).
+  # think's `compute` sets THINK_URL and THINK_API_KEY: think offers each
+  # pool of the household's machines as one transcoder of Stream's, "think ·
+  # VideoToolbox", and runs its conversions on whichever machine has room
+  # (Playback::ThinkLink, think:docs/transcoding.md). Live sessions are
+  # interactive; optimized versions batch, which think stops for a viewer
+  # when it has to. Stream asks nothing of think's models.
   wants:
     - offer: glass/monitoring
     - offer: hook/library
+    - offer: think/compute
+      capabilities:
+        - Live conversions and optimized versions run on the household's machines when one has room

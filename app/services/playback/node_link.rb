@@ -57,8 +57,7 @@ module Playback
     sig { params(node: TranscodeNode, report: Report).returns(T::Hash[Symbol, T.untyped]) }
     def self.poll(node, report) = poll_starting(node, report).first
 
-    # The poll's answer, and the runs it hands out (so fog's answer can
-    # sign each without reading it again).
+    # The poll's answer, and the runs it hands out.
     sig { params(node: TranscodeNode, report: Report).returns([ T::Hash[Symbol, T.untyped], T::Array[TranscodeRun] ]) }
     def self.poll_starting(node, report)
       seen = node.last_seen_at
@@ -112,7 +111,6 @@ module Playback
       end.else(table[:progress_seconds])
       runs.live.where(id: progress.keys).update_all(progress_seconds: seconds, updated_at: Time.current) # rubocop:disable Rails/SkipsModelValidations
     end
-    private_class_method :record_progress
 
     sig { params(runs: T.untyped, exited: T::Array[Exited]).void }
     def self.take_exits(runs, exited)
@@ -131,34 +129,6 @@ module Playback
       runs.where(id: ids).find_each { |run| run.exited!(nil, log, failure: failure) }
     end
     private_class_method :exit_runs
-
-    # fog's poll as a pool's transcoder (fog-compute/1): the worker's poll,
-    # plus the pool's room, which stands in for max_sessions, and runs
-    # handed out with their class, outputs and signed upload address —
-    # fog's machines hold no token of Stream's.
-    sig { params(node: TranscodeNode, report: Report, raw: T::Hash[String, T.untyped]).returns(T::Hash[Symbol, T.untyped]) }
-    def self.poll_fog(node, report, raw)
-      capacity = raw["capacity"].is_a?(Hash) ? raw["capacity"] : {}
-      free = raw["free"].is_a?(Hash) ? raw["free"] : {}
-      node.max_sessions = capacity["interactive"].to_i.clamp(0, TranscodeNode::FOG_MAX_SESSIONS)
-      node.capabilities = node.capabilities.merge("free" => { "interactive" => free["interactive"].to_i, "batch" => free["batch"].to_i },
-        "capacity" => { "interactive" => capacity["interactive"].to_i, "batch" => capacity["batch"].to_i })
-      answer, started = poll_starting(node, report)
-      by_id = started.index_by(&:id)
-      answer.merge(start: answer.fetch(:start).map { |run| fog_run(run, by_id.fetch(run.fetch(:id))) })
-    end
-
-    sig { params(run: T::Hash[Symbol, T.untyped], record: TranscodeRun).returns(T::Hash[Symbol, T.untyped]) }
-    def self.fog_run(run, record)
-      token = RunToken.issue(record)
-      optimize = run.fetch(:kind) == "optimize"
-      run.merge(
-        class: optimize ? "batch" : "interactive",
-        outputs: optimize ? { final: [ "output.mp4" ] } : { init: [ "init.mp4" ], stream: "gop-*.m4s" },
-        upload: "#{Runner::SERVER}/fog/compute/runs/#{token}/files/{name}"
-      )
-    end
-    private_class_method :fog_run
 
     FRAGMENT = /\A(?:init\.mp4|gop-(\d{1,6})\.m4s)\z/
     MAX_FRAGMENT = T.let(512.megabytes, Integer)
@@ -232,7 +202,6 @@ module Playback
     rescue Publisher::Mismatch, Fragment::Unreadable, SystemCallError => e
       refuse(run, session, e.message) if session
     end
-    private_class_method :finish_fragments
 
     sig { params(target: Pathname, body: T.untyped).void }
     def self.write(target, body)
@@ -258,14 +227,8 @@ module Playback
     end
     private_class_method :refuse
 
-    # What fog says its pool's machines all have, as it introduces the pool.
-    sig { params(node: TranscodeNode, hello: T::Hash[String, T.untyped]).void }
-    def self.introduce!(node, hello)
-      introduce(node, hello)
-      node.save!
-    end
-
-    # What the worker found on its machine when it started.
+    # What the worker found on its machine when it started, or what think
+    # says every machine in a pool has.
     sig { params(node: TranscodeNode, hello: T::Hash[String, T.untyped]).void }
     def self.introduce(node, hello)
       node.encoder = Encoders::Kind.try_deserialize(hello["encoder"].to_s)&.serialize || Encoders::Kind::Software.serialize
@@ -275,6 +238,5 @@ module Playback
         "filters" => Array(hello["filters"]).map(&:to_s).grep(/\A\w+\z/).first(1000)
       }
     end
-    private_class_method :introduce
   end
 end

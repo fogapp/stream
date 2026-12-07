@@ -145,17 +145,28 @@ class PlaybackSession < ApplicationRecord
 
   # The transcoder has given up on this play: what its waiting requests
   # answer with, and Activity.
-  sig { params(message: String).void }
-  def transcode_failed!(message)
+  # severity: an error, unless the play goes on another way (a handover:
+  # Playback::Fallback starts it again where the viewer is).
+  sig { params(message: String, severity: Activity::Severity).void }
+  def transcode_failed!(message, severity: Activity::Severity::Error)
     message = message.truncate(500)
     update_columns(transcode_error: message) # rubocop:disable Rails/SkipsModelValidations
-    Activity.record(source: "playback", event: "transcode.failed", severity: Activity::Severity::Error,
+    Activity.record(source: "playback", event: "transcode.failed", severity: severity,
       subject: self, household_id: household_id, summary: message)
   end
 
   # What the stored decision says, typed.
   sig { returns(Playback::StoredDecision) }
-  def stored_decision = Playback::StoredDecision.new(decision)
+  def stored_decision
+    # Asked for many times a request, and rebuilt only when the decision
+    # itself is replaced (a session's decision is fixed once it's made).
+    memo = @stored_decision = T.let(@stored_decision, T.nilable([ T.untyped, Playback::StoredDecision ]))
+    return memo.last if memo && memo.first.equal?(decision)
+
+    built = Playback::StoredDecision.new(decision)
+    @stored_decision = [ decision, built ]
+    built
+  end
 
   sig { returns(Playback::Constraints) }
   def constraints = stored_decision.constraints

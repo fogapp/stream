@@ -1,4 +1,4 @@
-import type { SortDirection, SortState } from "@/lib/dataTable";
+import type { SortDirection, SortState } from "@/fog-ui/fog/table-engine";
 
 /**
  * A server-side table's state, as the API takes it: filters, sort and page.

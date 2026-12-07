@@ -31,3 +31,43 @@ describe("capabilityProfile", () => {
     expect(profile.max_audio_channels).toBeGreaterThanOrEqual(2);
   });
 });
+
+// A play asked for before the idle warm-up measured anything waits a
+// little for the answers, and never long.
+describe("capabilitiesSettled", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+    vi.useRealTimers();
+  });
+
+  function answering(after: (resolve: (info: { supported: boolean; smooth: boolean }) => void) => void) {
+    const decodingInfo = vi.fn(() => new Promise<{ supported: boolean; smooth: boolean }>((resolve) => after(resolve)));
+    vi.stubGlobal("navigator", { ...navigator, mediaCapabilities: { decodingInfo } });
+    return decodingInfo;
+  }
+
+  it("waits for the measured answers, asked once and all at once, and they're in the profile after", async () => {
+    vi.stubGlobal("MediaSource", { isTypeSupported: () => true });
+    const decodingInfo = answering((resolve) => resolve({ supported: true, smooth: false }));
+    const { capabilitiesSettled, capabilityProfile, primeCapabilities } = await import("@/lib/capabilities");
+    await Promise.all([capabilitiesSettled(150), primeCapabilities()]);
+    const asked = decodingInfo.mock.calls.length;
+    await primeCapabilities();
+    expect(decodingInfo).toHaveBeenCalledTimes(asked);
+    expect(capabilityProfile().hdr).toEqual([]);
+  });
+
+  it("gives up waiting on a browser slow to answer", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("MediaSource", { isTypeSupported: () => true });
+    answering(() => undefined);
+    const { capabilitiesSettled } = await import("@/lib/capabilities");
+    let settled = false;
+    void capabilitiesSettled(150).then(() => (settled = true));
+    await vi.advanceTimersByTimeAsync(149);
+    expect(settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(settled).toBe(true);
+  });
+});

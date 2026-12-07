@@ -3,34 +3,56 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { api } from "@/api/client";
 import { formatBytes } from "@/lib/bytes";
-import type { Column } from "@/lib/dataTable";
 import { CONVERSION_STATUS_LABELS, CONVERSION_STATUS_TONES } from "@/lib/optimized";
 import { keys } from "@/lib/queryKeys";
 import { toSearch } from "@/lib/tableParams";
 import { absoluteTime, relativeTime } from "@/lib/time";
 import { useOptimizeActions } from "@/hooks/useOptimizeActions";
+import { DataTable, type Column } from "@/fog-ui/fog/data-table";
+import { useRowSelection } from "@/fog-ui/fog/table-state";
+import { BulkBar } from "@/fog-ui/fog/table-toolbar";
+import { TableFilterBar, TableFrame } from "@/fog-ui/fog/table-filter-bar";
 import { useTableParams } from "@/hooks/useTableParams";
+import { useTableStrip } from "@/hooks/useTableStrip";
+import { choice, manyOf, oneOf, type UrlField } from "@/lib/tableConditions";
 import { Badge } from "@/components/ui/Badge";
-import { BulkActionBar } from "@/components/ui/BulkActionBar";
 import { Button } from "@/components/ui/Button";
-import { Checkbox } from "@/components/ui/Checkbox";
 import { ConfirmButton } from "@/components/ui/ConfirmButton";
-import { DataTable } from "@/components/ui/DataTable";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/PageState";
-import { Pager } from "@/components/ui/Pager";
-import { Select } from "@/components/ui/Select";
-import { TableToolbar } from "@/components/ui/TableToolbar";
-import { ToggleChips } from "@/components/ui/ToggleChips";
 import { OptimizedStatus } from "./OptimizedStatus";
+import { pageFooter } from "./pageFooter";
 import { CONVERSION_STATUSES, type TranscodeReportPage, type TranscodeReportRow } from "@/types";
-import { useBulkSelection } from "@/hooks/useBulkSelection";
 
 const FILTERS = ["q", "statuses", "device", "library_id", "all_devices"] as const;
 const ARRAYS = ["statuses"] as const;
 const DEFAULT_SORT = { key: "conversions", direction: "desc" } as const;
 const PER = 50;
-const SERVER = () => null;
 const STATUS_OPTIONS = CONVERSION_STATUSES.map((status) => ({ value: status, label: CONVERSION_STATUS_LABELS[status] }));
+const EVERY_DEVICE = "every";
+
+/**
+ * Which devices convert it: one device (`?device=`), or every device
+ * (`?all_devices=true`, a file no device plays without converting), as the
+ * Devices column says.
+ */
+function devicesField(devices: readonly string[]): UrlField {
+  return {
+    field: choice("device", "Converts on", [{ value: EVERY_DEVICE, label: "Every device" }, ...devices.map((device) => ({ value: device, label: device }))]),
+    read: (params) => [...(params.get("all_devices") === "true" ? [EVERY_DEVICE] : []), ...(params.get("device") ? [params.get("device")!] : [])],
+    write: (values) => ({
+      all_devices: values.includes(EVERY_DEVICE) ? "true" : null,
+      device: values.filter((value) => value !== EVERY_DEVICE).at(-1) ?? null,
+    }),
+  };
+}
+
+function conversionFields(facets: TranscodeReportPage["facets"] | undefined): UrlField[] {
+  return [
+    manyOf(choice("statuses", "Optimized", STATUS_OPTIONS)),
+    devicesField(facets?.devices ?? []),
+    oneOf(choice("library_id", "Library", facets?.libraries.map((library) => ({ value: library.id, label: library.name })) ?? [])),
+  ];
+}
 
 /**
  * What still needs doing: the files some device seen this month would have
@@ -47,57 +69,31 @@ export function ConvertingTable() {
     placeholderData: keepPreviousData,
     refetchInterval: (state) => (state.state.data?.rows.some((row) => row.status === "encoding") ? 10_000 : false),
   });
-  const rows = report.data?.rows ?? [];
-  const { shown, setSelected } = useBulkSelection(rows);
+  const rows = useMemo(() => report.data?.rows ?? [], [report.data]);
+  const { selected: shown, onChange: setSelected } = useRowSelection(useMemo(() => rows.map((row) => row.media_file_id), [rows]));
   const columns = useMemo(() => conversionColumns(), []);
   const run = (action: "optimize" | "skip", now = false) => act.mutate({ action, ids: shown, now }, { onSuccess: () => setSelected([]) });
 
+  const strip = useTableStrip(table, useMemo(() => conversionFields(report.data?.facets), [report.data?.facets]));
+
   return (
-    <div className="space-y-4">
-      <TableToolbar
-        search={table.get("q") ?? ""}
-        onSearch={(q) => table.set({ q })}
-        searchLabel="Search titles and files"
-        active={table.active}
-        onClear={table.clear}
-        summary={report.data ? `${report.data.total.toLocaleString()} file${report.data.total === 1 ? "" : "s"}` : null}
-      >
-        <Select aria-label="Device" value={table.get("device") ?? ""} onChange={(event) => table.set({ device: event.target.value })} className="w-48">
-          <option value="">Any device</option>
-          {report.data?.facets.devices.map((device) => (
-            <option key={device} value={device}>
-              {device}
-            </option>
-          ))}
-        </Select>
-        <Select aria-label="Library" value={table.get("library_id") ?? ""} onChange={(event) => table.set({ library_id: event.target.value })} className="w-40">
-          <option value="">Every library</option>
-          {report.data?.facets.libraries.map((library) => (
-            <option key={library.id} value={library.id}>
-              {library.name}
-            </option>
-          ))}
-        </Select>
-        <Checkbox
-          label="No device plays it"
-          checked={table.get("all_devices") === "true"}
-          onChange={(checked) => table.set({ all_devices: checked ? "true" : null })}
-        />
-      </TableToolbar>
-      <ToggleChips label="Optimized" options={STATUS_OPTIONS} selected={table.getAll("statuses")} onChange={(statuses) => table.set({ statuses })} />
-
-      <BulkActionBar count={shown.length} noun={shown.length === 1 ? "file selected" : "files selected"} onClear={() => setSelected([])}>
-        <Button size="sm" variant="secondary" disabled={act.isPending} onClick={() => run("optimize")}>
-          Optimize tonight
-        </Button>
-        <Button size="sm" variant="secondary" disabled={act.isPending} onClick={() => run("optimize", true)}>
-          Optimize now
-        </Button>
-        <ConfirmButton size="sm" variant="ghost" disabled={act.isPending} onConfirm={() => run("skip")} question="Never optimize these?">
-          Don&apos;t optimize
-        </ConfirmButton>
-      </BulkActionBar>
-
+    <TableFrame
+      toolbar={<TableFilterBar {...strip} count={report.data?.total} loading={report.isPending} noun="file" />}
+      bulk={
+        <BulkBar count={shown.length} noun="file" onClear={() => setSelected([])}>
+          <Button size="sm" variant="secondary" disabled={act.isPending} onClick={() => run("optimize")}>
+            Optimize tonight
+          </Button>
+          <Button size="sm" variant="secondary" disabled={act.isPending} onClick={() => run("optimize", true)}>
+            Optimize now
+          </Button>
+          <ConfirmButton size="sm" variant="ghost" disabled={act.isPending} onConfirm={() => run("skip")} question="Never optimize these?">
+            Don&apos;t optimize
+          </ConfirmButton>
+        </BulkBar>
+      }
+      footer={pageFooter({ page: table.page, per: PER, total: report.data?.total, noun: "file", onPage: table.setPage })}
+    >
       {report.isPending ? (
         <LoadingState label="Working out what needs converting…" />
       ) : report.isError ? (
@@ -109,26 +105,21 @@ export function ConvertingTable() {
           <EmptyState title="Nothing needs converting" description="Every device seen this month plays every file without converting its video." />
         )
       ) : (
-        <div className="rounded-[var(--radius-card)] border border-border">
-          <DataTable
-            caption="Files a recent device would convert"
-            columns={columns}
-            rows={rows}
-            rowKey={(row) => row.media_file_id}
-            sort={table.sort}
-            onSortChange={table.setSort}
-            presorted
-            selection={{ selected: shown, onChange: setSelected, rowLabel: (row) => `Select ${row.title ?? row.filename}` }}
-            detail={(row) => <ConversionDetail row={row} />}
-            card={(row) => <ConversionCard row={row} />}
-            cardBelow="lg"
-          />
-        </div>
+        <DataTable
+          caption="Files a recent device would convert"
+          columns={columns}
+          rows={rows}
+          rowKey={(row) => row.media_file_id}
+          sort={table.sort}
+          onSortChange={table.setSort}
+          selection={{ selected: shown, onChange: setSelected, rowLabel: (row) => `Select ${row.title ?? row.filename}` }}
+          detail={(row) => <ConversionDetail row={row} />}
+          card={(row) => <ConversionCard row={row} />}
+          cardBelow="4xl"
+          stickyHeader
+        />
       )}
-      {report.data ? (
-        <Pager page={table.page - 1} per={PER} total={report.data.total} onChange={(page) => table.setPage(page + 1)} noun="files" />
-      ) : null}
-    </div>
+    </TableFrame>
   );
 }
 
@@ -137,7 +128,7 @@ function conversionColumns(): Column<TranscodeReportRow>[] {
     {
       key: "title",
       header: "Title",
-      sortValue: SERVER,
+      sortable: true,
       cell: (row) => (
         <div className="min-w-0">
           <Link to={`/files/${row.media_file_id}`} className="font-medium text-foreground hover:underline">
@@ -150,7 +141,7 @@ function conversionColumns(): Column<TranscodeReportRow>[] {
     {
       key: "devices",
       header: "Devices",
-      sortValue: SERVER,
+      sortable: true,
       cell: (row) => (
         <span title={row.devices.map((device) => device.device).join(", ")}>
           {row.all_devices ? "Every device" : row.devices.map((device) => device.device).join(", ")}
@@ -160,22 +151,22 @@ function conversionColumns(): Column<TranscodeReportRow>[] {
     {
       key: "conversions",
       header: "Converted (30 days)",
-      sortValue: SERVER,
-      className: "text-right tabular-nums",
+      sortable: true,
+      numeric: true,
       cell: (row) => row.conversions || "—",
     },
     {
       key: "last_converted_at",
       header: "Last converted",
-      sortValue: SERVER,
+      sortable: true,
       className: "whitespace-nowrap",
       cell: (row) => (row.last_converted_at ? <span title={absoluteTime(row.last_converted_at)}>{relativeTime(row.last_converted_at)}</span> : "—"),
     },
-    { key: "size", header: "Size", sortValue: SERVER, className: "text-right tabular-nums whitespace-nowrap", cell: (row) => formatBytes(row.size) },
+    { key: "size", header: "Size", sortable: true, numeric: true, className: "whitespace-nowrap", cell: (row) => formatBytes(row.size) },
     {
       key: "status",
       header: "Optimized",
-      sortValue: SERVER,
+      sortable: true,
       cell: (row) => <Badge tone={CONVERSION_STATUS_TONES[row.status]}>{CONVERSION_STATUS_LABELS[row.status]}</Badge>,
     },
   ];

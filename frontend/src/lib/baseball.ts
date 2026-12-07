@@ -1,7 +1,7 @@
 import type { BaseballDay, BaseballGame, BaseballGameState, BaseballInning, BaseballSide } from "@/types";
 
 /** The order Baseball shows a day's games in, and what each group is called. */
-export const BASEBALL_STATE_ORDER: readonly BaseballGameState[] = ["live", "upcoming", "final", "off"];
+const BASEBALL_STATE_ORDER: readonly BaseballGameState[] = ["live", "upcoming", "final", "off"];
 
 export const BASEBALL_STATE_LABELS: Record<BaseballGameState, string> = {
   live: "Live",
@@ -11,7 +11,7 @@ export const BASEBALL_STATE_LABELS: Record<BaseballGameState, string> = {
 };
 
 /** A schedule date ("2026-10-18") as that day where the browser is, not UTC midnight. */
-export function parseDay(date: string): Date {
+function parseDay(date: string): Date {
   const [year, month, day] = date.split("-").map(Number);
   return new Date(year, month - 1, day);
 }

@@ -11,7 +11,7 @@ import { librariesQuery } from "@/lib/queries";
 import { relativeTime } from "@/lib/time";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { TestResultLine } from "@/components/settings/TestResultLine";
-import { LiveStreamForm } from "@/components/viewing/LiveStreamForm";
+import { LiveStreamForm } from "@/components/viewing/lazyEditors";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { ConfirmButton } from "@/components/ui/ConfirmButton";
@@ -108,6 +108,7 @@ function PipOverTile({ stream }: { stream: LiveStream }) {
   return (
     <IconButton
       label={`Picture in picture: ${stream.name}`}
+      tooltip="Picture in picture"
       className="absolute right-2 top-2 rounded-full bg-background/80 text-foreground shadow-md hover:bg-background"
       onClick={() => openPip({ kind: "stream", id: stream.id, title: stream.name })}
     >

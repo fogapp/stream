@@ -4,16 +4,12 @@ import { ExternalLink, Link2 } from "lucide-react";
 import { api } from "@/api/client";
 import { keys } from "@/lib/queryKeys";
 import { formatClock } from "@/lib/format";
-import { useAuth } from "@/hooks/useAuth";
 import { useFormMutation } from "@/hooks/useFormMutation";
 import { Button } from "@/components/ui/Button";
 import { Card, CardBody, CardHeader } from "@/components/ui/Card";
 import { FormError } from "@/components/ui/Form";
 import { Input } from "@/components/ui/Input";
 import type { VideoDetail, VideoIdentity, YoutubeCandidate } from "@/types";
-
-/** Still waiting for someone to say which YouTube video it is. */
-const UNIDENTIFIED: readonly VideoIdentity[] = ["unchecked", "needs_review", "not_found"];
 
 const INTRO: Record<VideoIdentity, string> = {
   unchecked: "Stream hasn't looked this one up on YouTube yet. Paste its link to fetch its details now.",
@@ -29,13 +25,7 @@ const INTRO: Record<VideoIdentity, string> = {
  * candidates, a pasted link, or "not on YouTube" — then its details, upload
  * date and thumbnail come from YouTube.
  */
-export function IdentifyVideo({ video }: { video: VideoDetail }) {
-  const { user } = useAuth();
-  if (user?.role !== "admin" || !UNIDENTIFIED.includes(video.identity)) return null;
-  return <IdentifyCard video={video} />;
-}
-
-function IdentifyCard({ video }: { video: VideoDetail }) {
+export function IdentifyCard({ video }: { video: VideoDetail }) {
   const queryClient = useQueryClient();
   const [link, setLink] = useState("");
   const refresh = () => {

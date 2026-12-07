@@ -32,6 +32,15 @@ RSpec.describe Playback::Segments do
       method: decision.method.serialize, decision: decision.to_h, started_at: Time.current, last_seen_at: Time.current)
   end
 
+  it "tells a player that starts itself where the session starts, and says nothing for the top" do
+    expect(described_class.new(session).playlist).not_to include("#EXT-X-START")
+
+    session.update!(start_position_seconds: 1234.5)
+    playlist = described_class.new(session).playlist
+    expect(playlist).to include("#EXT-X-START:TIME-OFFSET=1234.500,PRECISE=YES")
+    expect(playlist.index("#EXT-X-START")).to be < playlist.index("#EXTINF")
+  end
+
   it "counts an init as ready only once a fragment beside it says ffmpeg finished it" do
     directory = Playback::Cache.directory(session.id)
     FileUtils.mkdir_p(directory)
@@ -67,5 +76,58 @@ RSpec.describe Playback::Segments do
     started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
     expect { described_class.new(session).segment(0) }.to raise_error(described_class::Ended, "the session ended")
     expect(Process.clock_gettime(Process::CLOCK_MONOTONIC) - started).to be < 1
+  end
+
+  it "gives a segment of several GOPs one deadline, not one per GOP" do
+    Media::KeyframeIndex.store(session.media_file.reload, [ 0, 500, 1000 ], Media::KeyframeIndex::Source::Packets)
+    stub_const("Playback::Segments::WAIT", 0.6)
+    web = described_class.new(session)
+    expect(Playback::SegmentPlan.for(session).segments.fetch(0).last_gop).to be > 0
+
+    # The first GOP arrives late; the second never does. One deadline ends
+    # the request at WAIT, where a fresh one per GOP would add WAIT again.
+    arrival = Thread.new do
+      sleep 0.4
+      directory = Playback::Cache.directory(session.id)
+      FileUtils.mkdir_p(directory)
+      File.binwrite(directory.join("gop-0.m4s"), "moof")
+    end
+    started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    expect { web.segment(0) }.to raise_error(described_class::Unavailable)
+    arrival.join
+    expect(Process.clock_gettime(Process::CLOCK_MONOTONIC) - started).to be < 0.85
+  end
+
+  it "looks at the session itself while waiting, not at the request's query cache" do
+    web = described_class.new(session)
+    PlaybackSession.cache do
+      expect(web.send(:failure)).to be_nil
+      # Behind Rails' back, as another process ending the session would be:
+      # nothing here clears the query cache.
+      PlaybackSession.connection.raw_connection.exec_params("UPDATE playback_sessions SET state = $1 WHERE id = $2",
+        [ PlaybackSession::State::Ended.serialize, session.id ])
+      expect(web.send(:failure)).to eq("the session ended")
+    end
+  end
+
+  describe "when too many threads here are waiting already (Waiters)" do
+    before do
+      stub_const("Playback::Waiters::LIMIT", 0)
+      stub_const("Playback::Waiters::CROWDED_WAIT", 0.3)
+    end
+
+    it "waits only a moment, then says to ask again rather than that anything failed" do
+      started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      expect { described_class.new(session).segment(0) }.to raise_error(described_class::Crowded)
+      expect(Process.clock_gettime(Process::CLOCK_MONOTONIC) - started).to be_between(0.25, 1.0)
+      expect(Playback::Waiters.count).to eq(0)
+    end
+
+    it "still serves a segment that's already made, without waiting at all" do
+      directory = Playback::Cache.directory(session.id)
+      FileUtils.mkdir_p(directory)
+      File.binwrite(directory.join("gop-0.m4s"), "moof")
+      expect(described_class.new(session).segment(0)).to eq(directory.join("gop-0.m4s"))
+    end
   end
 end

@@ -1,5 +1,7 @@
-import { useEffect, useState } from "react";
+import { useSyncExternalStore, type ReactNode } from "react";
 import { X } from "lucide-react";
+import { toast as sonner } from "sonner";
+import { Toaster } from "@/fog-ui/fog/toaster";
 import { IconButton } from "@/components/ui/IconButton";
 import { cn } from "@/lib/cn";
 
@@ -13,7 +15,9 @@ import { cn } from "@/lib/cn";
  * no individual button has to remember to report bad news.
  *
  * Mounted once at the root, above the routes, so the full-screen players
- * (outside the app shell) can speak too.
+ * (outside the app shell) can speak too. fog-ui's toaster (sonner) draws and
+ * announces them, above everything — the floating player and dialogs
+ * included; this keeps Stream's small vocabulary in front of it.
  */
 
 // Errors only for now: nothing has ever had good news urgent enough for a
@@ -29,66 +33,81 @@ export interface ToastOptions {
    */
   persistent?: boolean;
 }
-type ToastRecord = { id: number; kind: ToastKind; message: string } & ToastOptions;
-
-let nextId = 0;
-let listener: ((record: ToastRecord) => void) | null = null;
-
-/** Imperative, so non-component code (the mutation cache) can speak. */
-export const toast = {
-  error(message: string, options: ToastOptions = {}) {
-    listener?.({ id: nextId++, kind: "error", message, ...options });
-  },
-  info(message: string, options: ToastOptions = {}) {
-    listener?.({ id: nextId++, kind: "info", message, ...options });
-  },
-};
 
 const DISMISS_MS = 6_000;
 const MAX_VISIBLE = 4;
 
-export function Toasts() {
-  const [toasts, setToasts] = useState<ToastRecord[]>([]);
-  const dismiss = (id: number) => setToasts((current) => current.filter((t) => t.id !== id));
+function say(kind: ToastKind, message: string, { title, persistent }: ToastOptions) {
+  const show = kind === "error" ? sonner.error : sonner;
+  show(title ?? message, {
+    // The same news again (a second try failing the same way) replaces the first.
+    id: `${title ?? ""}\n${message}`,
+    description: title ? message : undefined,
+    duration: persistent ? Infinity : DISMISS_MS,
+  });
+}
 
-  useEffect(() => {
-    listener = (record) => {
-      // The same news again (a second try failing the same way) replaces the first.
-      setToasts((current) => [
-        ...current.filter((t) => !(t.message === record.message && t.title === record.title)).slice(-(MAX_VISIBLE - 1)),
-        record,
-      ]);
-      if (!record.persistent) window.setTimeout(() => setToasts((current) => current.filter((t) => t.id !== record.id)), DISMISS_MS);
-    };
-    return () => {
-      listener = null;
-    };
-  }, []);
+/** Imperative, so non-component code (the mutation cache) can speak. */
+export const toast = {
+  error(message: string, options: ToastOptions = {}) {
+    say("error", message, options);
+  },
+  info(message: string, options: ToastOptions = {}) {
+    say("info", message, options);
+  },
+};
 
-  if (toasts.length === 0) return null;
-
+/**
+ * A card shaped like the toaster's own, for a toast that draws its own
+ * content with `toast.custom` from "sonner" (a request on its way, with
+ * its progress and links). `onDismiss` draws the Dismiss button.
+ */
+export function ToastCard({
+  onDismiss,
+  className,
+  children,
+  ...props
+}: {
+  onDismiss?: () => void;
+  className?: string;
+  children: ReactNode;
+  role?: "alert" | "status" | "group";
+  "aria-label"?: string;
+}) {
   return (
-    <div className="pointer-events-none fixed inset-x-4 top-4 z-[80] flex flex-col items-stretch gap-2 sm:inset-x-auto sm:right-4 sm:items-end">
-      {toasts.map((t) => (
-        <div
-          key={t.id}
-          role={t.kind === "error" ? "alert" : "status"}
-          className={cn(
-            "pointer-events-auto flex items-start gap-2 rounded-[var(--radius-card)] border bg-surface-raised px-3 py-2 text-sm shadow-lg sm:max-w-sm",
-            t.kind === "error" ? "border-negative/50" : "border-border",
-          )}
-        >
-          <div className="min-w-0 flex-1 py-1">
-            {t.title ? <p className={cn("font-medium", t.kind === "error" ? "text-negative" : "text-foreground")}>{t.title}</p> : null}
-            <p className={cn("break-words", t.title ? "text-muted" : t.kind === "error" ? "text-negative" : "text-foreground")}>{t.message}</p>
-          </div>
-          {t.persistent ? (
-            <IconButton label="Dismiss" className="-mr-1 shrink-0" onClick={() => dismiss(t.id)}>
-              <X className="h-4 w-4" aria-hidden />
-            </IconButton>
-          ) : null}
-        </div>
-      ))}
+    <div
+      className={cn(
+        // sonner sizes only its own toasts: as wide as they are, and the full width on a phone.
+        "flex w-full min-[601px]:w-[var(--width)] items-start gap-2 rounded-lg border border-border bg-popover py-2 pr-2 pl-4 text-[13px] text-popover-foreground shadow-lg",
+        className,
+      )}
+      {...props}
+    >
+      <div className="min-w-0 flex-1 py-1">{children}</div>
+      {onDismiss ? (
+        <IconButton label="Dismiss" className="-mr-1 shrink-0" onClick={onDismiss}>
+          <X className="h-4 w-4" aria-hidden />
+        </IconButton>
+      ) : null}
     </div>
+  );
+}
+
+// The theme lives on <html data-theme>, set by useTheme; the toaster follows it.
+function subscribe(onChange: () => void) {
+  const observer = new MutationObserver(onChange);
+  observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+  return () => observer.disconnect();
+}
+const currentTheme = () => (document.documentElement.dataset.theme === "dark" ? "dark" : "light");
+
+/** The one toast stack, top right. `children` are what puts toasts of its own on it (RequestToasts). */
+export function Toasts({ children }: { children?: ReactNode }) {
+  const theme = useSyncExternalStore(subscribe, currentTheme, () => "light" as const);
+  return (
+    <>
+      {children}
+      <Toaster theme={theme} position="top-right" visibleToasts={MAX_VISIBLE} closeButton />
+    </>
   );
 }

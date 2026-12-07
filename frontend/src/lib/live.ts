@@ -102,6 +102,17 @@ export function gapWait(message: string, retryAfter: number | null): number | nu
   return retryAfter === null ? GAP_POLL_MS : Math.min(retryAfter * 1000, GAP_WAIT_MAX_MS);
 }
 
+/**
+ * The page of what an airing shows: the film, the episode's show, the
+ * video's YouTube channel. Null for anything else (a stream, an extra).
+ */
+export function airingTitlePath(airing: Pick<Airing, "kind" | "playable_id" | "show_id" | "channel_id">): string | null {
+  if (airing.kind === "movie") return `/movie/${airing.playable_id}`;
+  if (airing.show_id) return `/show/${airing.show_id}`;
+  if (airing.channel_id) return `/channel/${airing.channel_id}`;
+  return null;
+}
+
 /** What's on a channel at a moment, and what's next after it. */
 export function onAt(station: GuideStation, now: number): { current: Airing | null; next: Airing | null } {
   const current = station.airings.find((airing) => Date.parse(airing.starts_at) <= now && Date.parse(airing.ends_at) > now) ?? null;

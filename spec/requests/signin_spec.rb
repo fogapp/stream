@@ -17,8 +17,9 @@ RSpec.describe "Sign in with fog", type: :request do
   end
   let(:binding_cookie) { "browser-binding" }
 
-  def identity(subject: "person:H/KIM", role: "member", handle: "kim", sid: "sid-1", email: nil)
-    FogClient::Signin::Identity.new(issuer: issuer, subject: subject, handle: handle, name: handle.capitalize,
+  def identity(subject: "person:H/KIM", role: "member", handle: "kim", sid: "sid-1", email: nil,
+               name: handle.capitalize, picture: nil)
+    FogClient::Signin::Identity.new(issuer: issuer, subject: subject, handle: handle, name: name, picture: picture,
                                     email: email, roles: [ role ], sid: sid, amr: [ "pop", "user" ])
   end
 
@@ -161,6 +162,18 @@ RSpec.describe "Sign in with fog", type: :request do
       returns(identity(role: "guest"))
       callback!
       expect(kim.reload).to be_guest
+    end
+
+    it "keeps fog's name and picture, every sign-in" do
+      Identity.create!(user: kim, issuer: issuer, subject: "person:H/KIM")
+      picture = "https://fog.home.test/avatar/k3y?v=2"
+      returns(identity(name: "Kim Park", picture: picture))
+      callback!
+      expect(kim.reload).to have_attributes(name: "Kim Park", avatar_url: picture)
+
+      returns(identity(name: nil, picture: nil))
+      callback!
+      expect(kim.reload).to have_attributes(name: "Kim Park", avatar_url: nil)
     end
 
     it "refuses the link step in a browser fog did not send back" do

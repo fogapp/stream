@@ -96,6 +96,24 @@ module RuboCop
           add_offense(node) if allows_private?(node)
         end
       end
+
+      # A release's migrations run while the release before it is still
+      # running (stream.fog.yaml: fog overlaps them in a swap), so renaming a
+      # column or table breaks every read of the old name until the old
+      # release is gone. Renaming transcode_nodes.fog_pool to pool did that:
+      # the old transcoder raised NameError on TranscodeNode#fog_pool.
+      class NoRenameInMigration < Base
+        MSG = "Never rename a column or table in a migration: the old release still reads the old name while it runs. " \
+              "Add the new one and write both; read the new one; ignore, then drop, the old one in a later release."
+        RESTRICT_ON_SEND = %i[rename_column rename_table rename].freeze
+
+        def on_send(node)
+          # `rename` only as change_table's `t.rename`, not a bare helper.
+          return if node.method?(:rename) && node.receiver.nil?
+
+          add_offense(node)
+        end
+      end
     end
   end
 end

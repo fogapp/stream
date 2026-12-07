@@ -95,6 +95,14 @@ RSpec.describe "Playback", type: :request do
     size = File.size(session.media_file.path)
     expect(session.bytes_sent).to eq(100 + 50 + size)
 
+    # Under Puma, written once the bytes are on their way.
+    hooks = []
+    get url, headers: { "Range" => "bytes=0-9" }, env: { "rack.after_reply" => hooks }
+    expect(session.reload.bytes_sent).to eq(100 + 50 + size)
+    hooks.each(&:call)
+    expect(session.reload.bytes_sent).to eq(110 + 50 + size)
+    session.update_columns(bytes_sent: 150 + size)
+
     session.update!(started_at: 2.minutes.ago, last_seen_at: Time.current)
     row = Stats::Watching.session_json(session.reload)
     expect(row).to include(bitrate_measured: true, bytes_sent: 150 + size)
@@ -214,6 +222,74 @@ RSpec.describe "Playback", type: :request do
 
       expect(response).to have_http_status(:created)
       expect(ToolRunner).not_to have_received(:run)
+    end
+
+    # Pressing Play is on the clock: what it asks the database is counted,
+    # Past half of Puma's threads waiting on the transcoder, a wait is cut
+    # short (Playback::Waiters): the player asks again, and nothing failed.
+    it "answers a wait in a crowded process with 503 and Retry-After, and records no error" do
+      stream(movie_with("h264_aac_ac3_subs.mkv"))
+      base = json.dig("source", "url").delete_suffix("index.m3u8")
+      session = PlaybackSession.sole
+      # Nothing is made from here on: no transcoder, and nothing made so far.
+      allow(Playback::Signal).to receive(:request)
+      @supervisor.stop_all
+      FileUtils.rm_rf(Playback::Cache.directory(session.id))
+      stub_const("Playback::Waiters::LIMIT", 0)
+      stub_const("Playback::Waiters::CROWDED_WAIT", 0.2)
+
+      get "#{base}init.mp4"
+      expect(response).to have_http_status(:service_unavailable)
+      expect(response.headers["Retry-After"]).to eq("1")
+      expect(PlaybackEvent.where(playback_session: session, kind: "error")).to be_empty
+    end
+
+    # A segment's bookkeeping is written once its answer is on its way
+    # (Puma's rack.after_reply), not before.
+    it "writes when a stream was last seen, and what it sent, after the response" do
+      stream(movie_with("h264_aac_ac3_subs.mkv"))
+      base = json.dig("source", "url").delete_suffix("index.m3u8")
+      session = PlaybackSession.sole
+      get "#{base}init.mp4"
+      session.update_columns(last_seen_at: 1.minute.ago)
+      seen = session.reload.last_seen_at
+
+      hooks = []
+      get "#{base}seg-0.m4s", env: { "rack.after_reply" => hooks }
+      expect(response).to have_http_status(:ok)
+      expect(session.reload.last_seen_at).to eq(seen)
+      expect(hooks).not_to be_empty
+
+      hooks.each(&:call)
+      expect(session.reload.last_seen_at).to be > seen
+      expect(session.bytes_sent).to be_positive
+    end
+
+    # so a query added to it is one someone meant to add.
+    it "starts a stream in a bounded number of queries" do
+      movie = movie_with("h264_aac_ac3_subs.mkv")
+      Media::KeyframeIndex.store(movie.media_files.sole, [ 0, 2000, 4000 ], Media::KeyframeIndex::Source::Packets)
+      stream(movie)
+      PlaybackSession.find(json["id"]).end!
+
+      # The request's own, not the in-process transcoder's or the sign-in's.
+      allow(Playback::Signal).to receive(:request)
+      headers = auth_headers(user).merge("User-Agent" => "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) Chrome/140.0 Safari/537.36")
+      queries = []
+      counting = ->(*, payload) { queries << payload[:sql] unless payload[:name] == "SCHEMA" || payload[:cached] }
+      ActiveSupport::Notifications.subscribed(counting, "sql.active_record") do
+        post "/api/v1/playback_sessions", params: { playable_type: "movie", playable_id: movie.id, device_key: "laptop-1",
+          capabilities: chrome_caps }, headers: headers, as: :json
+      end
+
+      expect(response).to have_http_status(:created)
+      # 26 before the session's start was folded into its INSERT, its plan
+      # read the file it already had, and no playlist was looked for when
+      # none was named.
+      expect(queries.size).to be <= 23
+      expect(queries.grep(/UPDATE "playback_sessions"/)).to be_empty
+      expect(queries.grep(/FROM "playlists"/)).to be_empty
+      expect(PlaybackSession.find(json["id"]).run_start).to eq(0)
     end
 
     # The packet scan reads the whole

@@ -1,4 +1,4 @@
-export const VOLUME_KEY = "stream_volume";
+const VOLUME_KEY = "stream_volume";
 
 /** A mute the viewer chose carries to the next item or program, and on until they unmute. */
 let mutedByViewer = false;

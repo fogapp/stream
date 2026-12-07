@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { adjacentStation, clockSkew, gapWait, keepLiveTarget, liveOffset, minutesToTime, onAt, stuckAtEnd, timeToMinutes } from "@/lib/live";
+import { adjacentStation, airingTitlePath, clockSkew, gapWait, keepLiveTarget, liveOffset, minutesToTime, onAt, stuckAtEnd, timeToMinutes } from "@/lib/live";
 import type { Airing, GuideStation } from "@/types";
 
 const airing = (id: string, starts: string, ends: string) => ({ id, starts_at: starts, ends_at: ends }) as Airing;
@@ -80,5 +80,17 @@ describe("the household's day", () => {
     const evening = Date.parse("2026-09-28T00:30:00Z"); // 8:30pm in New York
     expect(new Date(dayStart(evening, "America/New_York")).toISOString()).toBe("2026-09-27T04:00:00.000Z");
     expect(new Date(dayStart(evening, "UTC")).toISOString()).toBe("2026-09-28T00:00:00.000Z");
+  });
+});
+
+describe("airingTitlePath", () => {
+  const base = { playable_id: "p1", show_id: null, channel_id: null };
+  it("goes to the film, the episode's show, or the video's channel", () => {
+    expect(airingTitlePath({ ...base, kind: "movie" })).toBe("/movie/p1");
+    expect(airingTitlePath({ ...base, kind: "episode", show_id: "s1" })).toBe("/show/s1");
+    expect(airingTitlePath({ ...base, kind: "video", channel_id: "c1" })).toBe("/channel/c1");
+  });
+  it("has nowhere to go for a stream", () => {
+    expect(airingTitlePath({ ...base, kind: "live_stream" })).toBeNull();
   });
 });

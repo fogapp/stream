@@ -31,6 +31,8 @@ module Playback
     class Fault < T::Struct
       const :key, String
       const :message, String
+      # Its init segment wasn't the published one (Publisher::InitMismatch).
+      const :init, T::Boolean, default: false
     end
 
     sig { void }
@@ -106,7 +108,7 @@ module Playback
       rescue Publisher::Mismatch, Fragment::Unreadable, SystemCallError => e
         # Nothing more of this run is published; the supervisor stops it.
         number = -1
-        @faults << Fault.new(key: watch.key, message: e.message)
+        @faults << Fault.new(key: watch.key, message: e.message, init: e.is_a?(Publisher::InitMismatch))
       end
       @published[watch.key] = number
       Signal.ready(watch.session_id, watch.variant, latest) if latest

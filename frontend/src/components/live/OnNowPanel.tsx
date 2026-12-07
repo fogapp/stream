@@ -47,7 +47,7 @@ export function OnNowPanel({
     >
       <div className="flex items-center gap-2 border-b border-border px-4 py-3">
         <h2 className="min-w-0 flex-1 truncate font-semibold">On now</h2>
-        <IconButton label="Close on now" onClick={onClose}>
+        <IconButton label="Close on now" tooltip={false} onClick={onClose}>
           <X className="h-4 w-4" aria-hidden />
         </IconButton>
       </div>

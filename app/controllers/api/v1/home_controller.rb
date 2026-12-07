@@ -7,7 +7,7 @@ module Api
     class HomeController < BaseController
       sig { void }
       def show
-        render json: Viewing::Home.new(current_profile!).call
+        render json: Viewing::Home.cached(current_profile!)
       end
 
       # { order: [hub keys], hidden: [hub keys] }

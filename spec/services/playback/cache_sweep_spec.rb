@@ -69,6 +69,24 @@ RSpec.describe Playback::CacheSweep do
     end
   end
 
+  # A trial play (Playback::Trial) clears its own directory when it's done,
+  # whenever that falls in the walk.
+  it "passes over a session's directory that's gone by the time it gets there" do
+    gop(1, age: 40.minutes, bytes: 300)
+    trial = Playback::Cache.directory(SecureRandom.uuid)
+    FileUtils.mkdir_p(trial)
+    File.write(trial.join("gop-1.m4s"), "x")
+    real = Pathname.instance_method(:glob)
+    allow_any_instance_of(Pathname).to receive(:glob) do |path, *args|
+      FileUtils.rm_rf(trial)
+      real.bind_call(path, *args)
+    end
+
+    expect { sweep.call }.not_to raise_error
+    expect(trial).not_to exist
+    expect(directory.join("gop-1.m4s")).not_to exist
+  end
+
   describe "#ensure_room!" do
     def df_says(*free)
       answers = free.map { |bytes| "Filesystem 1024-blocks Used Available Capacity Mounted\n/dev/x 1 1 #{bytes / 1024} 1% /\n" }

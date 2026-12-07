@@ -1,6 +1,6 @@
 import { useCallback, useMemo } from "react";
 import { useSearchParams } from "react-router-dom";
-import type { SortState } from "@/lib/dataTable";
+import type { SortState } from "@/fog-ui/fog/table-engine";
 import { readSort, type ApiQuery } from "@/lib/tableParams";
 
 export interface TableParams {
@@ -11,7 +11,8 @@ export interface TableParams {
   getAll: (key: string) => string[];
   /** Changes filters and goes back to the first page; null or [] removes one. */
   set: (changes: Record<string, string | readonly string[] | null>) => void;
-  setSort: (sort: SortState) => void;
+  /** null goes back to the table's default sort. */
+  setSort: (sort: SortState | null) => void;
   setPage: (page: number) => void;
   /** Removes every filter (the sort and anything outside the table stay). */
   clear: () => void;
@@ -91,8 +92,13 @@ export function useTableParams({
         }),
       setSort: (next) =>
         update((search) => {
-          search.set("sort", next.key);
-          search.set("dir", next.direction);
+          if (next) {
+            search.set("sort", next.key);
+            search.set("dir", next.direction);
+          } else {
+            search.delete("sort");
+            search.delete("dir");
+          }
           search.delete("page");
         }),
       setPage: (next) =>

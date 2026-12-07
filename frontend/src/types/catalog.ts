@@ -198,6 +198,10 @@ export interface EpisodeFile {
   id: string;
   path: string;
   state: MediaFileState;
+  /** Bytes. */
+  size: number;
+  /** "1080p H264 HDR10", or null when the file has no video stream probed. */
+  video: string | null;
   edition: string | null;
 }
 
@@ -669,8 +673,10 @@ export interface HookHit {
   hook_show_id: string | null;
 }
 
-/** A film asked for (POST /hook/movies): Hook's want status and why. */
+/** A film asked for (POST /hook/movies): Hook's want, its status and why. */
 export interface HookWant {
+  id: string;
+  title: string;
   status: string;
   explain: string | null;
 }
@@ -702,6 +708,32 @@ export interface HookShowAsked {
   created: number;
   already: number;
   show: HookShow;
+}
+
+/** Where something asked of Hook stands (Hook::Progress::Phase). */
+export const HOOK_PHASES = ["looking", "unreleased", "downloading", "finishing", "stalled", "available"] as const;
+
+export type HookPhase = (typeof HOOK_PHASES)[number];
+
+/** A film or a show's seasons on their way (HookRequestSerializer.progress_json). */
+export interface HookProgress {
+  kind: HookRequestKind;
+  title: string;
+  phase: HookPhase;
+  /** Hook's own sentence for what a film waits on. */
+  detail: string | null;
+  /** 0 to 1, when there is something to measure. */
+  progress: number | null;
+  /** Stream's estimate, from the download's pace so far. */
+  eta_seconds: number | null;
+  /** In Stream for this profile: a film once it plays, a show from its first episode. */
+  in_stream_id: string | null;
+  /** A show: the episodes counted, and how many Stream plays. */
+  episodes: { total: number; in_stream: number } | null;
+  /** A show: the season what Hook fetched is in, and which of its episodes Stream plays. */
+  arrived: { season_number: number; episode_numbers: number[] } | null;
+  /** The want's (or show's) page in Hook, where a person settles what Hook couldn't on its own. */
+  hook_url: string | null;
 }
 
 export interface ClipFilters {

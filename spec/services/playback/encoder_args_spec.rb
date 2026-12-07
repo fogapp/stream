@@ -14,7 +14,7 @@ RSpec.describe Playback::EncoderArgs do
   {
     [ kind::Vaapi, live ] => [
       %w[format=nv12 hwupload scale_vaapi=w=-2:h=1080],
-      %w[-c:v h264_vaapi -qp 22 -force_key_frames KF]
+      %w[-c:v h264_vaapi -qp 22 -g 1000000 -force_key_frames KF]
     ],
     [ kind::Vaapi, optimize ] => [
       %w[format=nv12 hwupload scale_vaapi=w=-2:h=1080],
@@ -22,7 +22,8 @@ RSpec.describe Playback::EncoderArgs do
     ],
     [ kind::Software, live ] => [
       %w[scale=-2:1080:flags=bicubic format=yuv420p],
-      %w[-c:v libx264 -preset veryfast -crf 21 -maxrate 10000k -bufsize 20000k -profile:v high -sc_threshold 0 -force_key_frames KF]
+      %w[-c:v libx264 -preset veryfast -crf 21 -maxrate 10000k -bufsize 20000k -profile:v high -sc_threshold 0 -g 1000000
+        -force_key_frames KF]
     ],
     [ kind::Software, optimize ] => [
       %w[scale=-2:1080:flags=lanczos format=yuv420p],
@@ -30,7 +31,7 @@ RSpec.describe Playback::EncoderArgs do
     ],
     [ kind::Videotoolbox, live ] => [
       %w[hwupload scale_vt=w=-2:h=1080],
-      %w[-c:v h264_videotoolbox -realtime 1 -profile:v high -b:v 5000k -maxrate 10000k -bufsize 20000k -force_key_frames KF]
+      %w[-c:v h264_videotoolbox -realtime 1 -profile:v high -b:v 5000k -maxrate 10000k -bufsize 20000k -g 1000000 -force_key_frames KF]
     ],
     [ kind::Videotoolbox, optimize ] => [
       %w[hwupload scale_vt=w=-2:h=1080],
@@ -54,11 +55,70 @@ RSpec.describe Playback::EncoderArgs do
   it "makes a session's run's whole -vf and codec from it" do
     profile = Playback::Encoders::Profile.new(kind: kind::Software, tonemap_filter: nil)
     video = Playback::FfmpegArgs::VideoPlan.from("index" => 0, "copy" => false, "height" => 720, "deinterlace" => true)
-    expect(Playback::FfmpegArgs.video_args(video, 0.0, profile, 2.0)).to eq(
+    expect(Playback::FfmpegArgs.video_coding(video, 0.0, profile, 2.0).args).to eq(
       [ "-vf", "bwdif=mode=send_frame,scale=-2:720:flags=bicubic,format=yuv420p", "-c:v", "libx264", "-preset", "veryfast", "-crf", "21",
-        "-maxrate", "5000k", "-bufsize", "10000k", "-profile:v", "high", "-sc_threshold", "0",
+        "-maxrate", "5000k", "-bufsize", "10000k", "-profile:v", "high", "-sc_threshold", "0", "-g", "1000000",
         "-force_key_frames", Playback::FfmpegArgs.grid_keyframes(2.0) ]
     )
+  end
+
+  it "takes a faster x264 preset for a CPU that fell behind, and nothing else changes" do
+    usual = described_class.for(kind::Software, height: 720, keyframes: "KF", quality: live)
+    faster = described_class.for(kind::Software, height: 720, keyframes: "KF", quality: live, faster: true)
+    expect(faster.codec).to eq(usual.codec.map { |arg| arg == "veryfast" ? "superfast" : arg })
+    expect(faster.filters).to eq(usual.filters)
+  end
+
+  it "has no faster setting for a hardware encoder" do
+    [ kind::Vaapi, kind::Videotoolbox ].each do |encoder|
+      expect(described_class.for(encoder, height: 720, keyframes: "KF", quality: live, faster: true).codec)
+        .to eq(described_class.for(encoder, height: 720, keyframes: "KF", quality: live).codec)
+    end
+  end
+
+  it "converts a session faster once it has been let off (EncodeSpeed)" do
+    profile = Playback::Encoders::Profile.new(kind: kind::Software, tonemap_filter: nil)
+    file = MediaFile.new(path: "/m/film.mkv", container: "matroska,webm", probe: {})
+    decision = { "video" => { "index" => 0, "copy" => false, "height" => 720 }, "constraints" => { "faster" => true } }
+    argv = Playback::FfmpegArgs.build(PlaybackSession.new(media_file: file, decision: decision), Playback::SegmentPlan.grid(60_000),
+      start_gop: 0, directory: Pathname("/c/run"), profile: profile)
+    expect(argv.each_cons(2).to_a).to include(%w[-preset superfast])
+  end
+
+  # The faster preset is changed mid-play, in place: what the player
+  # already has (the init segment) must be what the faster run makes too.
+  it "makes the same init segment at either preset" do
+    require_ffprobe!
+    Dir.mktmpdir do |dir|
+      source = File.join(dir, "source.mp4")
+      ToolRunner.run(%W[ffmpeg -v error -y -f lavfi -i testsrc2=size=640x360:rate=24:duration=4 -c:v libx264 -preset ultrafast #{source}])
+      inits = [ false, true ].map do |faster|
+        encoding = described_class.for(kind::Software, height: 360, keyframes: "expr:gte(t,n_forced*2)", quality: live, faster: faster)
+        out = File.join(dir, faster.to_s)
+        FileUtils.mkdir_p(out)
+        ToolRunner.run(%W[ffmpeg -v error -y -i #{source} -vf #{encoding.filters.join(',')}] + encoding.codec +
+          %W[-f hls -hls_segment_type fmp4 -hls_time 0.001 -hls_fmp4_init_filename init.mp4 #{out}/index.m3u8])
+        File.binread(File.join(out, "init.mp4"))
+      end
+      expect(inits.first).to eq(inits.last)
+    end
+  end
+
+  it "keeps a hardware encoder to the grid's keyframes" do
+    require_ffprobe!
+    skip "no VideoToolbox here" unless RUBY_PLATFORM.include?("darwin")
+    Dir.mktmpdir do |dir|
+      source = File.join(dir, "source.mp4")
+      ToolRunner.run(%W[ffmpeg -v error -y -f lavfi -i testsrc2=size=640x360:rate=24:duration=10 -c:v libx264 -preset ultrafast -g 1000
+        #{source}])
+      encoding = described_class.for(kind::Videotoolbox, height: 360, keyframes: "expr:gte(t,n_forced*2)", quality: live)
+      out = File.join(dir, "out.mp4")
+      ToolRunner.run(%W[ffmpeg -v error -y -init_hw_device videotoolbox=vt -filter_hw_device vt -i #{source} -vf #{encoding.filters.join(',')}] +
+        encoding.codec + [ out ])
+      keyframes = ToolRunner.run(%W[ffprobe -v error -select_streams v -skip_frame nokey -show_entries frame=pts_time -of csv=p=0 #{out}])
+        .stdout.split.map(&:to_f)
+      expect(keyframes).to eq([ 0.0, 2.0, 4.0, 6.0, 8.0 ])
+    end
   end
 
   it "makes an optimized version's whole -vf and codec from it" do

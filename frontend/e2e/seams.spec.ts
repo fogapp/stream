@@ -32,7 +32,11 @@ const KEYFRAMES = Array.from({ length: 36 }, (_, index) => index).reduce<number[
 test.afterEach(async ({ page, session }) => {
   const movie = await longTake(page.request, session.token);
   // Away from the player first: its last report mustn't land after this.
-  const stopped = page.waitForRequest((request) => request.url().includes("/progress")).catch(() => null);
+  // Bounded: a player that had nothing new to say sends none, and an
+  // unbounded wait spent the rest of the test's time here.
+  const stopped = page
+    .waitForRequest((request) => request.url().includes("/progress"), { timeout: 5_000 })
+    .catch(() => null);
   await page.goto("/");
   await stopped;
   const reset = await page.request.post("/api/v1/watch_states", {

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@/api/client";
@@ -11,12 +11,12 @@ vi.mock("@/api/client", async (original) => ({
   api: { get: vi.fn(), post: vi.fn(), postForm: vi.fn(), delete: vi.fn() },
 }));
 
-function renderLogin() {
+function renderLogin(entry = "/login") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
       <AuthProvider>
-        <MemoryRouter initialEntries={["/login"]}>
+        <MemoryRouter initialEntries={[entry]}>
           <Login />
         </MemoryRouter>
       </AuthProvider>
@@ -69,5 +69,31 @@ describe("Login", () => {
     renderLogin();
 
     expect(await screen.findByRole("alert")).toHaveTextContent("fog didn't let you in");
+  });
+
+  // A signed-out link into Stream comes back to where it pointed: the
+  // address /login was given goes on to fog's sign-in.
+  it("sends fog's sign-in the address the visit was headed for", async () => {
+    vi.mocked(api.get).mockResolvedValue({ setup_required: false, signin: { enabled: true, fog_only: true } });
+    const location = { href: "", pathname: "/login", search: "", hash: "" } as Location;
+    vi.spyOn(window, "location", "get").mockReturnValue(location);
+    renderLogin("/login?return_to=%2Fpair%3Fcode%3DAB12");
+
+    fireEvent.click(await screen.findByRole("button", { name: "Sign in with fog" }));
+
+    vi.restoreAllMocks();
+    expect(location.href).toBe("/auth/oidc/start?return_to=%2Fpair%3Fcode%3DAB12");
+  });
+
+  it("refuses a return address that leaves the host", async () => {
+    vi.mocked(api.get).mockResolvedValue({ setup_required: false, signin: { enabled: true, fog_only: true } });
+    const location = { href: "", pathname: "/login", search: "", hash: "" } as Location;
+    vi.spyOn(window, "location", "get").mockReturnValue(location);
+    renderLogin("/login?return_to=%2F%2Fevil.example%2F");
+
+    fireEvent.click(await screen.findByRole("button", { name: "Sign in with fog" }));
+
+    vi.restoreAllMocks();
+    expect(location.href).toBe("/auth/oidc/start?return_to=%2F");
   });
 });

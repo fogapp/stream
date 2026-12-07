@@ -103,6 +103,7 @@ Rails.application.routes.draw do
         match :pin, via: %i[post delete]
       end
       resource :sidebar, only: %i[show update], controller: "sidebar"
+      resource :settings_attention, only: :show, controller: "settings_attention", path: "settings/attention"
       resource :catalog_version, only: :show, controller: "catalog_version"
       resource :search, only: :show, controller: "search"
       # Asking Hook from the palette (PROPOSAL §7.9).
@@ -112,6 +113,8 @@ Rails.application.routes.draw do
         post :movies, action: :movie
         post :shows, action: :show_seasons
         post "shows/:id/want", action: :want_show, as: :want_show
+        get "movies/:id/progress", action: :movie_progress, as: :movie_progress
+        get "shows/:id/progress", action: :show_progress, as: :show_progress
       end
       resources :people, only: :show
       resource :profile_tags, only: %i[update] do
@@ -119,6 +122,7 @@ Rails.application.routes.draw do
       end
       resources :channels, only: %i[index show] do
         post :watched, on: :member
+        get :videos, on: :member
         resource :tracking, only: %i[show update], controller: "channel_tracking" do
           post :link
           post :poll
@@ -337,17 +341,12 @@ Rails.application.routes.draw do
   # A remote transcoder's ffmpeg reading an original (Playback::RunToken).
   get "media/n/:token/source" => "node_media#source", as: :node_media_source, constraints: { token: /[^\/]+/ }
 
-  # fog-compute/1 (fog:docs/compute-contract.md): fog, as each pool of
-  # machines paired with it, by FOG_API_TOKEN; and what those machines
-  # reach through fog's data route, by the run token in the path alone.
-  scope "fog/compute", defaults: { format: :json } do
-    post "transcoders" => "fog_compute#create", as: :fog_compute_transcoders
-    delete "transcoders/:id" => "fog_compute#destroy", as: :fog_compute_transcoder
-    post "transcoders/:id/poll" => "fog_compute#poll", as: :fog_compute_poll
-  end
-  scope "fog/compute/runs/:token", controller: :fog_compute_runs, constraints: { token: /[^\/]+/ }, format: false do
-    get "source", action: :source, as: :fog_compute_run_source
-    put "files/:name", action: :upload, as: :fog_compute_run_upload, constraints: { name: /[\w.-]+/ }
+  # think (think:docs/transcoding.md): what a machine in one of its pools
+  # reaches while it works on one of Stream's runs, by the run token in the
+  # path alone. Stream asks think for the work itself (Playback::ThinkLink).
+  scope "think/transcode/runs/:token", controller: :think_transcode_runs, constraints: { token: /[^\/]+/ }, format: false do
+    get "source", action: :source, as: :think_transcode_run_source
+    put "files/:name", action: :upload, as: :think_transcode_run_upload, constraints: { name: /[\w.-]+/ }
   end
   scope "media/s/:token", controller: :media, constraints: { token: /[^\/]+/ } do
     get "original.:ext", action: :original, as: :media_original
@@ -393,7 +392,7 @@ Rails.application.routes.draw do
   # SPA fallback — every non-API, non-asset path renders the shell so
   # client-side routes survive a refresh.
   get "*path" => "spa#show", constraints: ->(req) {
-    !req.path.start_with?("/api", "/up", "/assets", "/rails", "/fog", "/media", "/artwork", "/hooks", "/mcp", "/trailers", "/auth/oidc")
+    !req.path.start_with?("/api", "/up", "/assets", "/rails", "/fog", "/media", "/artwork", "/hooks", "/mcp", "/trailers", "/auth/oidc", "/think")
   }
   root "spa#show"
 end

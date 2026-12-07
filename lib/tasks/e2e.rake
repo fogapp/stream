@@ -58,9 +58,14 @@ namespace :e2e do
     "home/2023/VID_20230714_101500.webm" => "vp9_opus.webm",
     # A title a spec moves on disk, to see its watch state follow it.
     "corpus/Moving Picture (2001)/Moving Picture (2001).webm" => "vp9_opus.webm",
-    # A file that probes as broken, for what a failure looks like.
-    "unreadable/Broken Film (1999)/Broken Film (1999).mkv" => "truncated.mkv"
+    # A file that probes as broken, for what a failure looks like. Not
+    # truncated.mkv: a file that ends early is kept, playable up to there
+    # (Media::Probe, 95f519a). These bytes aren't a container at all.
+    "unreadable/Broken Film (1999)/Broken Film (1999).mkv" => :not_a_video
   }.freeze
+
+  # What :not_a_video is written as: ffprobe reads it as "Invalid data".
+  NOT_A_VIDEO = "Not a video: the e2e seed's unreadable file.\n"
 
   # Long enough to seek in and to leave a resume point (past
   # WatchState::STARTED_AFTER; the corpus is two seconds a file): an MKV, so
@@ -89,6 +94,8 @@ namespace :e2e do
     MEDIA.each do |relative, fixture|
       target = root.join(relative)
       FileUtils.mkdir_p(target.dirname)
+      next File.write(target, NOT_A_VIDEO) if fixture == :not_a_video
+
       FileUtils.cp(Rails.root.join("spec", "fixtures", "media", fixture), target)
     end
     # yt-dlp's sidecar for the channel video: its details, and a description

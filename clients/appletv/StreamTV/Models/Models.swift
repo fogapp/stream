@@ -534,7 +534,8 @@ struct PlaybackSession: Decodable {
 
     struct Chapter: Decodable, Equatable {
         let start: Double
-        let end: Double
+        /// Nil for a last chapter YouTube left open: it runs to the end.
+        let end: Double?
         let title: String?
     }
 

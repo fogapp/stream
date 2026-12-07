@@ -100,12 +100,11 @@ RSpec.describe Playback::Supervisor do
     session = session_for(copy_fixture("h264_aac_ac3_subs.mkv"))
     expect(session.method).to eq("remux")
 
-    web = Playback::Segments.new(session)
-    joined = stream_file(session, (0...web.plan.segments.size).to_a)
+    joined = stream_file(session, (0...Playback::SegmentPlan.for(session).segments.size).to_a)
 
     expect(probe_streams(joined).map { |s| [ s["codec_type"], s["codec_name"] ] }).to eq([ %w[video h264], %w[audio aac] ])
     decodes_cleanly(joined)
-    expect(web.playlist).to include("#EXT-X-MAP:URI=\"init.mp4\"", "seg-0.m4s", "#EXT-X-ENDLIST")
+    expect(Playback::Segments.new(session).playlist).to include("#EXT-X-MAP:URI=\"init.mp4\"", "seg-0.m4s", "#EXT-X-ENDLIST")
   end
 
   it "converts DTS 5.1 to AAC stereo and leaves the video alone" do
@@ -147,8 +146,13 @@ RSpec.describe Playback::Supervisor do
     end
 
     it "restarts ffmpeg for a far seek and back, and fragments from different runs join without a gap" do
+      launches = []
+      allow(Playback::RunTelemetry).to receive(:launched).and_wrap_original do |original, *args, **kwargs|
+        launches << kwargs.fetch(:reason)
+        original.call(*args, **kwargs)
+      end
       session = session_for(long)
-      plan = Playback::Segments.new(session).plan
+      plan = Playback::SegmentPlan.for(session)
       expect(plan.segments.size).to eq(10)
 
       stream_file(session, [ 0 ])
@@ -172,6 +176,7 @@ RSpec.describe Playback::Supervisor do
       decodes_cleanly(joined)
       duration = JSON.parse(ToolRunner.run(%W[ffprobe -v error -show_entries format=duration -of json #{joined}]).stdout)
       expect(duration.dig("format", "duration").to_f).to be_within(0.5).of(24.0)
+      expect(launches.first(2)).to eq([ Playback::RunTelemetry::Reason::Start, Playback::RunTelemetry::Reason::Seek ])
     end
 
     # What a real film is: B-frames, keyframes wherever its scenes cut, and
@@ -192,7 +197,7 @@ RSpec.describe Playback::Supervisor do
       it "starts a run on the keyframe asked for in a film with B-frames, its sound whole (#{how} audio)" do
         session = session_for(film(audio))
         expect(session.method).to eq(how == "copied" ? "remux" : "audio_transcode")
-        plan = Playback::Segments.new(session).plan
+        plan = Playback::SegmentPlan.for(session)
         expect(plan.gop_count).to eq(12)
 
         [ 7, 3, 10 ].each do |gop|
@@ -216,7 +221,7 @@ RSpec.describe Playback::Supervisor do
       file = session.media_file
       every = file.keyframes
       Media::KeyframeIndex.store(file, every.select.with_index { |_, index| index.even? }, Media::KeyframeIndex::Source::Cues)
-      plan = Playback::Segments.new(session).plan
+      plan = Playback::SegmentPlan.for(session)
       expect(plan.gop_count).to eq((every.size + 1) / 2)
 
       # Into the middle first, then the whole film from the top.
@@ -271,7 +276,7 @@ RSpec.describe Playback::Supervisor do
       session = session_for(long)
       session.update!(segment_target_ms: 2000, method: "video_transcode",
         decision: session.decision.merge("video" => session.decision["video"].merge("copy" => false, "codec" => "h264", "height" => 180)))
-      plan = Playback::Segments.new(session).plan
+      plan = Playback::SegmentPlan.for(session)
       expect(plan.gop_count).to eq(30)
       supervisor.request(session.id, 12)
       Timeout.timeout(30) { sleep 0.05 until Playback::Cache.gop_ready?(session.id, 15) }
@@ -311,18 +316,22 @@ RSpec.describe Playback::Supervisor do
       expect(announced.last).to eq(first).or(satisfy { |latest| latest[2] > first[2] })
     end
 
-    it "holds a restart a moment and starts only the last place asked for" do
+    it "starts a session's first run at once, and holds a restart a moment for only the last place asked for" do
       held = described_class.new(encoder: Playback::Encoders::Kind::Software, log: ->(_) { }, debounce: 0.05)
       session = session_for(long)
-      held.request(session.id, 10)
-      held.request(session.id, 20)
+      held.request(session.id, 0)
+      first = held.runs.fetch(session.id)
+      expect(first).to have_attributes(start_gop: 0)
+
+      held.request(session.id, 15)
+      held.request(session.id, 25)
       held.drain
-      expect(held.runs).to be_empty
+      expect(held.runs.fetch(session.id)).to be(first)
       expect(held.next_due_in).to be_between(0, 0.05)
 
       sleep 0.06
       held.drain
-      expect(held.runs.fetch(session.id)).to have_attributes(start_gop: 20)
+      expect(held.runs.fetch(session.id)).to have_attributes(start_gop: 25)
     ensure
       held&.stop_all
     end
@@ -331,7 +340,7 @@ RSpec.describe Playback::Supervisor do
     # further than "the next ten seconds" and still the next thing it makes.
     it "waits for the GOPs just after a run's first, however long they are, before it has made anything" do
       session = session_for(film(%w[-c:a aac]))
-      plan = Playback::Segments.new(session).plan
+      plan = Playback::SegmentPlan.for(session)
       # GOP 3 is ten seconds long; GOP 5 starts 12.9 s after it does.
       expect(plan.gop_start_ms(5) - plan.gop_start_ms(3)).to be > described_class::STARTING_REACH_MS
       supervisor.request(session.id, 3)
@@ -371,6 +380,78 @@ RSpec.describe Playback::Supervisor do
   end
 
   # Formats the arguments used to break.
+  # A remote transcoder that goes away mid-play leaves its init segment
+  # published; the run carrying on here encodes the picture its own way.
+  describe "losing a remote transcoder" do
+    let(:long) do
+      path = File.join(build_root, "long.mkv")
+      ToolRunner.run(%W[ffmpeg -v error -y -f lavfi -i testsrc2=size=320x180:rate=24:duration=30 -f lavfi
+        -i sine=frequency=440:duration=30 -c:v libx264 -preset ultrafast -g 48 -keyint_min 48 -c:a aac #{path}])
+      path
+    end
+
+    # What the remote transcoder had published: an init segment from
+    # another encoder's settings, and its first GOP.
+    def published_elsewhere(session)
+      out = Dir.mktmpdir("remote", @cache)
+      ToolRunner.run(%W[ffmpeg -v error -y -i #{session.media_file.path} -t 4 -vf scale=160:90 -c:v libx264 -profile:v baseline
+        -c:a aac -f hls -hls_segment_type fmp4 -hls_fmp4_init_filename init.mp4 #{File.join(out, 'run.m3u8')}])
+      directory = Playback::Cache.directory(session.id)
+      FileUtils.mkdir_p(directory)
+      FileUtils.cp(File.join(out, "init.mp4"), Playback::Cache.init(session.id))
+      File.binwrite(directory.join("gop-0.m4s"), "moof")
+    end
+
+    def lost_remotely(session)
+      node = TranscodeNode.create!(name: "Mini", token_digest: SecureRandom.hex, token_prefix: "ab")
+      TranscodeRun.create!(playback_session_id: session.id, transcode_node: node, state: "exited", failure: "lost",
+        start_gop: 0, variant: 0, started_at: 1.minute.ago, finished_at: Time.current)
+    end
+
+    def settled(session)
+      Timeout.timeout(30) do
+        until session.reload.transcode_error
+          supervisor.drain
+          sleep 0.05
+        end
+      end
+    end
+
+    it "lets the session go to start again on the same rung, rather than failing it" do
+      session = converting(session_for(long))
+      published_elsewhere(session)
+      lost_remotely(session)
+
+      supervisor.request(session.id, 3)
+      settled(session)
+
+      expect(TranscodeRun.where(playback_session_id: session.id).order(:created_at).last.failure_enum)
+        .to eq(TranscodeRun::Failure::Handover)
+      expect(supervisor.runs).not_to include(session.id)
+      expect(ActivityEntry.where(event: "transcode.failed").last.severity).to eq("warn")
+      expect { Playback::Segments.new(session).segment(3) }.to raise_error(Playback::Segments::Failed)
+
+      failure = PlaybackSession::FailureClass::Server
+      expect(Playback::Fallback.passing?(session, failure)).to be(true)
+      # No rung given up: the same constraints, so the same way to play it
+      # a fresh press would choose (this session's conversion was forced).
+      placed = Playback::Fallback.descend(session, session.media_file, failure)
+      expect(placed.decision.constraints.to_h).to eq(session.constraints.to_h)
+      expect(placed.decision.method).to eq(Playback::Decision.new(session.media_file, CAPS).method)
+    end
+
+    it "still refuses an init that differs when nothing was carried on from elsewhere" do
+      session = converting(session_for(long))
+      published_elsewhere(session)
+
+      supervisor.request(session.id, 3)
+      settled(session)
+
+      expect(TranscodeRun.where(playback_session_id: session.id).order(:created_at).last.failure_enum)
+        .to eq(TranscodeRun::Failure::Refused)
+    end
+  end
+
   describe "files from elsewhere" do
     # A broadcast recording: MPEG-TS, ADTS AAC, timestamps that start at
     # 95,000 s, and no index of its own.
@@ -392,7 +473,7 @@ RSpec.describe Playback::Supervisor do
       expect(session.method).to eq("remux")
       expect(session.media_file.keyframes.first).to be > 95_000_000
 
-      plan = Playback::Segments.new(session).plan
+      plan = Playback::SegmentPlan.for(session)
       joined = stream_file(session, (0...plan.segments.size).to_a)
       decodes_cleanly(joined)
       expect(probe_streams(joined).map { |stream| stream["codec_name"] }).to eq(%w[h264 aac])
@@ -405,7 +486,7 @@ RSpec.describe Playback::Supervisor do
         "audio" => %w[aac], "max_audio_channels" => 2))
       session = session_for(recording)
       expect(session.method).to eq("video_transcode")
-      plan = Playback::Segments.new(session).plan
+      plan = Playback::SegmentPlan.for(session)
       expect(plan.gop_start_ms(0)).to be_within(100).of(95_001_400)
       # Ten seconds in, on the player's clock, is ten seconds past where the file starts.
       at = plan.segments.fetch(plan.segment_at(10_000))
@@ -428,7 +509,7 @@ RSpec.describe Playback::Supervisor do
       expect(session.method).to eq("video_transcode")
       expect(session.decision["video"]).to include("deinterlace" => true)
 
-      plan = Playback::Segments.new(session).plan
+      plan = Playback::SegmentPlan.for(session)
       joined = stream_file(session, (0...plan.segments.size).to_a)
       decodes_cleanly(joined)
       picture = JSON.parse(ToolRunner.run(%W[ffprobe -v error -select_streams v:0 -show_entries stream=pix_fmt,field_order -of json #{joined}]).stdout)
@@ -439,9 +520,9 @@ RSpec.describe Playback::Supervisor do
 
     it "strips Dolby Vision's RPU for a client without it, and tags profile 5 dvh1 for one with it" do
       profile = Playback::Encoders::Profile.new(kind: Playback::Encoders::Kind::Software, tonemap_filter: nil)
-      expect(Playback::FfmpegArgs.video_args(Playback::FfmpegArgs::VideoPlan.from("copy" => true, "codec" => "hevc", "dv_strip" => true), 0.0, profile, 2.0))
+      expect(Playback::FfmpegArgs.video_coding(Playback::FfmpegArgs::VideoPlan.from("copy" => true, "codec" => "hevc", "dv_strip" => true), 0.0, profile, 2.0).args)
         .to eq(%w[-c:v copy -bsf:v dovi_rpu=strip=1 -tag:v hvc1])
-      expect(Playback::FfmpegArgs.video_args(Playback::FfmpegArgs::VideoPlan.from("copy" => true, "codec" => "hevc", "dv_tag" => "dvh1"), 0.0, profile, 2.0))
+      expect(Playback::FfmpegArgs.video_coding(Playback::FfmpegArgs::VideoPlan.from("copy" => true, "codec" => "hevc", "dv_tag" => "dvh1"), 0.0, profile, 2.0).args)
         .to eq(%w[-c:v copy -tag:v dvh1])
     end
 
@@ -455,7 +536,7 @@ RSpec.describe Playback::Supervisor do
 
       session = session_for(path)
       expect(session.method).to eq("remux")
-      plan = Playback::Segments.new(session).plan
+      plan = Playback::SegmentPlan.for(session)
       joined = stream_file(session, (0...plan.segments.size).to_a)
       decodes_cleanly(joined)
       expect(duration_of(joined)).to be_within(0.5).of(12.0)
@@ -478,6 +559,28 @@ RSpec.describe Playback::Supervisor do
     end
 
     def run_of(session) = supervisor.runs.fetch(session.id)
+
+    # Housekeeping runs on a thread of its own (bin/transcoder): a seek that
+    # arrives while it's asking the database is answered then, not after.
+    it "starts a run for a request while a tick is busy with the database" do
+      session = session_for(long)
+      reached = Queue.new
+      gate = Queue.new
+      allow(supervisor).to receive(:end_abandoned_standby) do
+        reached << true
+        gate.pop
+      end
+      ticking = Thread.new { supervisor.tick }
+      Timeout.timeout(5) { reached.pop }
+
+      Timeout.timeout(5) { supervisor.request(session.id, 0) }
+      expect(supervisor.runs).to include(session.id)
+    ensure
+      gate&.push(true)
+      ticking&.join(5)
+    end
+
+    def zombie?(pid) = Open3.capture2("ps", "-o", "stat=", "-p", pid.to_s).first.strip.start_with?("Z")
 
     def tick_until(timeout: 20)
       Timeout.timeout(timeout) do
@@ -503,6 +606,8 @@ RSpec.describe Playback::Supervisor do
     end
 
     it "starts a crashed run again where it was wanted, and gives up on the second crash" do
+      allow(Playback::RunTelemetry).to receive(:launched).and_call_original
+      allow(Playback::RunTelemetry).to receive(:gave_up).and_call_original
       session = session_for(long)
       supervisor.request(session.id, 12)
       crashed = run_of(session).handle.pid
@@ -513,12 +618,43 @@ RSpec.describe Playback::Supervisor do
       expect(record).to have_attributes(failure: "crashed", signal: Signal.list.fetch("SEGV"))
       expect(run_of(session).start_gop).to eq(12)
       expect(session.reload.transcode_error).to be_nil
+      expect(Playback::RunTelemetry).to have_received(:launched)
+        .with(anything, anything, hash_including(reason: Playback::RunTelemetry::Reason::Retry))
 
       Process.kill("SEGV", T.must(run_of(session).handle.pid))
       tick_until { session.reload.transcode_error }
       expect(session.transcode_error).to start_with("ffmpeg was killed by SIGSEGV")
       expect(supervisor.runs).to be_empty
       expect(ActivityEntry.where(event: "transcode.failed").count).to eq(1)
+      expect(Playback::RunTelemetry).to have_received(:gave_up).with(session.id, 0, start_with("ffmpeg was killed by SIGSEGV"))
+    end
+
+    it "settles a run that crashed when the next request for it arrives, without waiting for a tick" do
+      session = session_for(long)
+      supervisor.request(session.id, 12)
+      crashed = T.must(run_of(session).handle.pid)
+      Process.kill("SEGV", crashed)
+      # Exited but not reaped: a signal 0 would still find it.
+      Timeout.timeout(5) { sleep 0.02 until zombie?(crashed) }
+      expect { Process.kill(0, crashed) }.not_to raise_error
+
+      supervisor.request(session.id, 13)
+      expect(run_of(session).handle.pid).not_to eq(crashed)
+      expect(TranscodeRun.where(playback_session: session).order(:created_at).first).to have_attributes(failure: "crashed")
+    end
+
+    it "finds a crashed run between ticks (check_local)" do
+      session = session_for(long)
+      supervisor.request(session.id, 12)
+      crashed = T.must(run_of(session).handle.pid)
+      Process.kill("SEGV", crashed)
+      Timeout.timeout(5) do
+        until supervisor.runs[session.id] && run_of(session).handle.pid != crashed
+          supervisor.check_local
+          sleep 0.05
+        end
+      end
+      expect(TranscodeRun.where(playback_session: session).order(:created_at).first).to have_attributes(failure: "crashed")
     end
 
     it "kills a run that makes nothing while a GOP is wanted, and starts it again" do
@@ -564,18 +700,222 @@ RSpec.describe Playback::Supervisor do
     it "pauses a run far ahead of what the player asked for, and lets it go again when asked for more" do
       stub_const("#{described_class}::AHEAD_PAUSE_MS", 6_000)
       stub_const("#{described_class}::AHEAD_RESUME_MS", 3_000)
+      allow(Playback::RunTelemetry).to receive(:paused).and_call_original
+      allow(Playback::RunTelemetry).to receive(:resumed).and_call_original
       session = session_for(long)
       supervisor.request(session.id, 0)
       pid = T.must(run_of(session).handle.pid)
       tick_until { run_of(session).paused }
       expect(process_state(pid)).to start_with("T")
+      expect(Playback::RunTelemetry).to have_received(:paused).with(run_of(session), ahead_ms: be > 6_000)
       made = Dir[Playback::Cache.directory(session.id).join("gop-*.m4s").to_s].size
 
       # The player asks for further than it has made: going again.
       supervisor.request(session.id, run_of(session).frontier + 1)
       expect(run_of(session).paused).to be(false)
+      expect(Playback::RunTelemetry).to have_received(:resumed).with(run_of(session), why: "request", paused_for: be >= 0)
       expect(process_state(pid)).not_to start_with("T")
       Timeout.timeout(20) { sleep 0.05 until Dir[Playback::Cache.directory(session.id).join("gop-*.m4s").to_s].size > made }
+    end
+
+    it "lets a paused run go again as the player's reported position nears it, with nothing asked" do
+      stub_const("#{described_class}::AHEAD_PAUSE_MS", 6_000)
+      stub_const("#{described_class}::AHEAD_RESUME_MS", 3_000)
+      allow(Playback::RunTelemetry).to receive(:resumed).and_call_original
+      session = session_for(long)
+      supervisor.request(session.id, 0)
+      tick_until { run_of(session).paused }
+
+      # A player filling its buffer from what was made asks for nothing; it
+      # only says where it is. Past the asking's 10 s, that's all there is.
+      supervisor.instance_variable_get(:@wanted).clear
+      plan = Playback::SegmentPlan.for(session)
+      frontier = run_of(session).frontier
+      session.update_columns(position_seconds: (plan.gop_start_ms(frontier) - plan.gop_start_ms(0) - 1_000) / 1000.0)
+      supervisor.tick
+      expect(run_of(session).paused).to be(false)
+      expect(Playback::RunTelemetry).to have_received(:resumed).with(run_of(session), why: "near", paused_for: be >= 0)
+    end
+
+    it "pauses by where a resumed play began until its player first says where it is" do
+      stub_const("#{described_class}::AHEAD_PAUSE_MS", 6_000)
+      session = session_for(long)
+      session.update_columns(start_position_seconds: 50.0)
+      plan = Playback::SegmentPlan.for(session)
+      start = plan.gop_at(50_000)
+      supervisor.request(session.id, start)
+      supervisor.instance_variable_get(:@wanted).clear
+      # Still 0 on the session: a position of 0 would have had it paused 50 s
+      # ahead of a player that's right at its edge.
+      supervisor.tick
+      expect(run_of(session).paused).to be(false)
+    end
+
+    it "leaves paused time out of how fast a run has gone" do
+      now = Process.clock_gettime(Process::CLOCK_MONOTONIC).to_f
+      session = session_for(long)
+      run = described_class::Run.new(session_id: session.id, handle: Playback::Runner::RemoteHandle.new(run_id: SecureRandom.uuid),
+        start_gop: 0, frontier: 0, clock: now - 100, staging: Pathname.new(@cache), paused_for: 60.0)
+      expect(run.elapsed(now)).to be_within(0.01).of(40.0)
+      run.paused_at = now - 15
+      expect(run.elapsed(now)).to be_within(0.01).of(25.0)
+    end
+
+    describe "a channel tuned ahead, put on screen" do
+      def newest_argv(session) = TranscodeRun.where(playback_session_id: session.id).order(:created_at).last.argv
+
+      it "goes on from where it had got to at the pace of a play, not real time" do
+        allow(Playback::RunTelemetry).to receive(:launched).and_call_original
+        session = session_for(long)
+        session.update!(standby: true)
+        supervisor.request(session.id, 0)
+        argv = newest_argv(session)
+        expect(argv[argv.index("-readrate") + 1]).to eq("1.0")
+        tick_until { run_of(session).advance_frontier(nil) >= 2 }
+
+        session.update!(standby: false)
+        supervisor.watching(session.id)
+        run = run_of(session)
+        expect(run.pace.standby).to be(false)
+        expect(run.start_gop).to be >= 2
+        # Paced as a play is (this block throttles every run as a conversion):
+        # twice real time after its burst, not the real time of a channel
+        # nobody watches.
+        argv = newest_argv(session)
+        expect(argv[argv.index("-readrate") + 1]).to eq(Playback::FfmpegArgs.readrate.to_s)
+        expect(Playback::RunTelemetry).to have_received(:launched)
+          .with(session, run, reason: Playback::RunTelemetry::Reason::Watched, encoder: anything, placement: "local", node: nil)
+        # What it made while tuned ahead stays.
+        expect(Playback::Cache.gop_ready?(session.id, 0)).to be(true)
+      end
+
+      it "catches the switch on the next tick when the signal was missed" do
+        session = session_for(long)
+        session.update!(standby: true)
+        supervisor.request(session.id, 0)
+        session.update!(standby: false)
+        supervisor.tick
+        expect(run_of(session).pace.standby).to be(false)
+      end
+
+      it "leaves a channel still tuned ahead as it is" do
+        session = session_for(long)
+        session.update!(standby: true)
+        supervisor.request(session.id, 0)
+        run = run_of(session)
+        supervisor.watching(session.id)
+        supervisor.tick
+        expect(run_of(session)).to be(run)
+      end
+    end
+
+    describe "a conversion falling behind its player (EncodeSpeed)" do
+      def slow!(*speeds) = allow(Playback::RunTelemetry).to receive(:sample_speed).and_return(*speeds)
+      def newest_run(session) = TranscodeRun.where(playback_session_id: session.id).order(:created_at).last
+      def preset(run) = run.argv[run.argv.index("-preset") + 1]
+
+      # Already as fast as x264 goes here, at this height.
+      def let_off(session, height:)
+        video = session.decision["video"].merge("height" => height)
+        session.update_columns(decision: session.decision.merge("video" => video, "constraints" => { "convert_video" => true, "faster" => true }))
+      end
+
+      it "goes on from where it got to with a faster preset after two slow samples, and stays faster" do
+        allow(Playback::RunTelemetry).to receive(:launched).and_call_original
+        session = converting(session_for(long))
+        supervisor.request(session.id, 0)
+        slow!(0.8)
+        supervisor.tick
+        expect(preset(newest_run(session))).to eq("veryfast")
+
+        supervisor.tick
+        run = run_of(session)
+        expect(preset(newest_run(session))).to eq("superfast")
+        expect(run.start_gop).to eq(run.frontier)
+        expect(session.reload.constraints.faster).to be(true)
+        expect(Playback::RunTelemetry).to have_received(:launched)
+          .with(session, run, reason: Playback::RunTelemetry::Reason::Faster, encoder: "software", placement: "local", node: nil)
+        expect(ActivityEntry.where(event: "transcode.slow", severity: "warn").count).to eq(1)
+        # What it makes now is published after what was: the same init
+        # segment, so nothing is refused and the play goes straight on.
+        tick_until { run_of(session).advance_frontier(nil) > run.start_gop + 1 }
+        expect(TranscodeRun.where(playback_session_id: session.id).failed).to be_empty
+        expect(session.reload.transcode_error).to be_nil
+
+        # A seek later is converted faster too.
+        allow(Playback::RunTelemetry).to receive(:sample_speed).and_return(nil)
+        supervisor.request(session.id, 20)
+        expect(preset(newest_run(session))).to eq("superfast")
+      end
+
+      it "lets a slow moment pass" do
+        session = converting(session_for(long))
+        supervisor.request(session.id, 0)
+        run = run_of(session)
+        slow!(0.8, 1.5, 0.8)
+        3.times { supervisor.tick }
+        expect(run_of(session)).to be(run)
+        expect(session.reload.constraints.faster).to be(false)
+      end
+
+      it "leaves a run alone that is well ahead of its player" do
+        session = converting(session_for(long))
+        supervisor.request(session.id, 0)
+        allow(supervisor).to receive(:lead_ms).and_return(Playback::EncodeSpeed::LEAD_MS + 1)
+        run = run_of(session)
+        slow!(0.8)
+        3.times { supervisor.tick }
+        expect(run_of(session)).to be(run)
+      end
+
+      it "leaves a channel tuned ahead at the pace it was given" do
+        session = converting(session_for(long))
+        session.update!(standby: true)
+        supervisor.request(session.id, 0)
+        run = run_of(session)
+        slow!(0.8)
+        3.times { supervisor.tick }
+        expect(run_of(session)).to be(run)
+      end
+
+      it "starts the play again a rung smaller when the faster preset was still too slow" do
+        session = converting(session_for(long))
+        supervisor.request(session.id, 0)
+        let_off(session, height: 1080)
+        slow!(0.8)
+        2.times { supervisor.tick }
+
+        expect(supervisor.runs).not_to include(session.id)
+        expect(newest_run(session)).to have_attributes(failure: "too_slow")
+        expect(session.reload.transcode_error).to include("at 1080p", "at 720p")
+        # Waiting requests are told, and nothing starts it here again.
+        supervisor.request(session.id, 3)
+        expect(supervisor.runs).not_to include(session.id)
+
+        # The player's fallback, as PlaybackSessionsController#fallback asks it.
+        server = PlaybackSession::FailureClass::Server
+        allow(Playback::Learned).to receive(:failed!)
+        Playback::Fallback.record!(session, server, position: 6.0, reported: nil)
+        # The evening's doing, not the file's: nothing learned against it.
+        expect(Playback::Learned).not_to have_received(:failed!)
+        placed = Playback::Fallback.descend(session, session.media_file, server)
+        expect(placed.decision.method).to eq(PlaybackSession::Method::VideoTranscode)
+        expect(placed.decision.constraints.serialize).to include("faster" => true, "max_height" => 720)
+        expect(Playback::Fallback.passing?(session, server)).to be(true)
+      end
+
+      it "says once when there's nothing left to give up, and lets it run" do
+        session = converting(session_for(long))
+        supervisor.request(session.id, 0)
+        let_off(session, height: 480)
+        run = run_of(session)
+        slow!(0.8)
+        6.times { supervisor.tick }
+        expect(run_of(session)).to be(run)
+        expect(ActivityEntry.where(event: "transcode.slow").pluck(:summary)).to eq(
+          [ "This machine can't convert it at 480p as fast as it plays, even at its fastest: it will pause to catch up" ]
+        )
+      end
     end
 
     describe "pacing for the share (docs/APPLETV_STALLS.md › R1)" do
@@ -642,6 +982,14 @@ RSpec.describe Playback::Supervisor do
           run = remote_run(session, gops: 5, seconds: 5.0)
           Playback::ShareMeasure.call(run)
           expect(run.measured).to be(false)
+          expect(Playback::ShareSpeed.read(root_of(session))).to be_nil
+        end
+
+        it "ignores a run converting video, whose speed is its encoder's" do
+          session = session_for(long)
+          run = remote_run(session, gops: 5)
+          run.video = true
+          Playback::ShareMeasure.call(run)
           expect(Playback::ShareSpeed.read(root_of(session))).to be_nil
         end
 

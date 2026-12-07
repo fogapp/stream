@@ -1,28 +1,26 @@
-import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Expand, FoldHorizontal, ListVideo, Minimize2, Square, UnfoldHorizontal, X, RotateCcw, RotateCw, VolumeX } from "lucide-react";
-import { FullscreenButton, PlayPauseButton, SubtitleMenu, VolumeControl } from "@/components/player/controls";
-import { MiniTransport } from "@/components/player/MiniTransport";
-import { AudioMenu, SettingsMenu } from "@/components/player/PlayerMenus";
-import { runPlayerKey, stepSpeed } from "@/components/player/playerKeymap";
-import { SeekBar } from "@/components/player/SeekBar";
+import { ArrowLeft, ListVideo, Minimize2, VolumeX } from "lucide-react";
+import { ControlBar } from "@/components/player/ControlBar";
+import { CornerControls, InsetControls } from "@/components/player/SmallPlayerControls";
+import { stepSpeed } from "@/components/player/playerKeymap";
+import { usePlayerShortcuts } from "@/components/player/usePlayerShortcuts";
 import { usePlayerVolume } from "@/components/player/usePlayerVolume";
 import { useSeekBatch } from "@/components/player/useSeekBatch";
 import { useSessionEvents, useSessionReporting } from "@/components/player/useSessionReporting";
 import { useStallWatch } from "@/components/player/useStallWatch";
 import { useAutoHide } from "@/components/player/useAutoHide";
-import { AtPlayhead, AtProgress, usePlayhead, usePlayheadValue } from "@/components/player/playhead";
+import { AtPlayhead, usePlayhead, usePlayheadValue } from "@/components/player/playhead";
 import { attachSource } from "@/components/player/source";
+import { watchStart } from "@/components/player/startDeadline";
 import { failureMessage, mediaErrorFailure, type PlayFailure } from "@/components/player/failure";
 import { needsAudioGraph, playOrMute, useAudioLevelling, volumeScale } from "@/components/player/audio";
 import { KeySheet } from "@/components/player/KeySheet";
 import { RelatedPanel } from "@/components/player/RelatedPanel";
 import { hasRelated } from "@/components/player/related";
 import { useMiniFrame, type InsetArea } from "@/components/player/miniFrame";
-import { FrameCorners, MINI_BUTTON } from "@/components/player/FrameCorners";
-import { PipControls } from "@/components/pip/PipControls";
-import { PipPicker } from "@/components/pip/PipPicker";
+import { FrameCorners } from "@/components/player/FrameCorners";
 import { useAnchorBox } from "@/components/player/anchor";
 import { SkipButton } from "@/components/player/SkipButton";
 import { SponsorSkip } from "@/components/player/SponsorSkip";
@@ -35,55 +33,22 @@ import { EndScreen } from "@/components/player/EndScreen";
 import { rememberAutoplay, storedAutoplay, useEndScreen } from "@/components/player/offers";
 import { fromTv, tvPath } from "@/lib/tv";
 import { api } from "@/api/client";
-import { initialSubtitle, rememberSubtitle, subtitleLabel, useSubtitles } from "@/components/player/subtitles";
+import { initialSubtitle, rememberSubtitle, useSubtitles } from "@/components/player/subtitles";
 import { Button } from "@/components/ui/Button";
 import { IconButton } from "@/components/ui/IconButton";
 import { cn } from "@/lib/cn";
-import { formatClock } from "@/lib/format";
 import { keys } from "@/lib/queryKeys";
 import { useLatest } from "@/hooks/useLatest";
 import { useProfile } from "@/hooks/useProfile";
 import { useDocumentFullscreen } from "@/hooks/useDocumentFullscreen";
-import { notAShortcut } from "@/lib/keys";
 import { rememberMuted, storedVolume } from "@/lib/volume";
+import { bingeCount, setBingeCount, storeAudio, storedAudio } from "@/lib/playerPrefs";
 import { fullWidthSize, storedFillWindow, storeFillWindow, type PlayerSize } from "@/lib/playerSize";
 import { swapOnDoubleClick, toggleFullscreen as fullscreenToggle, type PipAudio } from "@/lib/pip";
-import type { MarkerKind, NextItem, PlayableKind, PlaybackSessionInfo } from "@/types";
-
-const BINGE_KEY = "stream_binge";
-
-const AUDIO_KEY = "stream_audio";
-
-function storedAudio(): { levelling: boolean; night: boolean } {
-  try {
-    const parsed = JSON.parse(localStorage.getItem(AUDIO_KEY) ?? "{}") as { levelling?: boolean; night?: boolean };
-    return { levelling: parsed.levelling ?? true, night: parsed.night ?? false };
-  } catch {
-    return { levelling: true, night: false };
-  }
-}
-
-function bingeCount(): number {
-  try {
-    return Number(sessionStorage.getItem(BINGE_KEY) ?? 0) || 0;
-  } catch {
-    return 0;
-  }
-}
-
-function setBingeCount(value: number) {
-  try {
-    sessionStorage.setItem(BINGE_KEY, String(value));
-  } catch {
-    // A nicety.
-  }
-}
+import type { MarkerKind, NextItem, PlayableKind, PlaybackSessionInfo, SubtitleTrack } from "@/types";
 
 /** The Related panel stays open from one item to the next chosen from it. */
 let relatedOpen = false;
-
-/** Keys meant for a control on the page, not for a player playing in it. */
-const PAGE_CONTROLS = "a, button, input, select, textarea, [contenteditable], [role=menuitem], [role=radio], [role=tab]";
 
 /**
  * The player (PROPOSAL §7.3): the original file, or an HLS stream from the
@@ -92,8 +57,11 @@ const PAGE_CONTROLS = "a, button, input, select, textarea, [contenteditable], [r
  * reporting where it is so the next device can too. Changing the audio
  * track asks for a new session at the current position. Phase 3 adds skip,
  * up next and the mini-player.
+ *
+ * Memoized: the provider re-renders on every navigation, and hands it stable
+ * props (ProvidedPlayer) so it doesn't follow.
  */
-export function Player({
+export const Player = memo(function Player({
   item,
   session,
   startAt,
@@ -101,6 +69,7 @@ export function Player({
   onChooseAudio,
   onChooseBurn,
   onPrefetch,
+  onDiscardPrefetch,
   onNext,
   mode = "full",
   anchor = null,
@@ -130,6 +99,8 @@ export function Player({
   /** Restart with a picture subtitle burned in, or without one (null). */
   onChooseBurn: (streamIndex: number | null, position: number) => void;
   onPrefetch: (next: NextItem) => void;
+  /** What was warmed for next won't be played from here (Up next dismissed, or the player gone): let it go. */
+  onDiscardPrefetch?: (next: NextItem) => void;
   onNext: (next: NextItem) => void;
   /** The whole window on /watch; laid over a page's slot (a video on its page); the corner; or the inset over another picture. */
   mode?: "full" | "inline" | "mini" | "pip";
@@ -150,7 +121,7 @@ export function Player({
    * here. Rejects with why when there's
    * no rung left.
    */
-  onFallback?: (failure: PlayFailure, position: number) => Promise<void>;
+  onFallback?: (failure: PlayFailure, position: number) => Promise<unknown>;
   /**
    * This play has stopped for good — no rung left, or a browser that can't
    * stream at all — and why, in the viewer's words: the owner says so and
@@ -158,7 +129,8 @@ export function Player({
    */
   onFailed: (message: string) => void;
   /** A play that fell back for a passing reason, at a seek: climb back if there's a better rung (R2). */
-  onUpgrade?: (position: number) => Promise<void>;
+  /** Resolves true when a better session takes over (it starts at the position), false when there's none. */
+  onUpgrade?: (position: number) => Promise<boolean>;
   /** Quiet because the other picture's sound was chosen (picture in picture), whatever its own volume. */
   silenced?: boolean;
   /** Unmuted while silenced: the viewer wants this one heard too. */
@@ -224,7 +196,23 @@ export function Player({
   const endScreen = useEndScreen(item);
   const [over, setOver] = useState(false);
   const [autoplayOffers, setAutoplayOffers] = useState(storedAutoplay);
-  const prefetched = useRef(false);
+  // What's been warmed for next, if anything: let go of when it won't be played.
+  const prefetched = useRef<NextItem | null>(null);
+  const discardPrefetch = useLatest(onDiscardPrefetch);
+  const prefetch = useCallback(
+    (item: NextItem) => {
+      prefetched.current = item;
+      onPrefetch(item);
+    },
+    [onPrefetch],
+  );
+  const discardPrefetched = useCallback(() => {
+    const item = prefetched.current;
+    if (item) discardPrefetch.current?.(item);
+  }, [discardPrefetch]);
+  // Taken already when it's played on (a no-op then); otherwise this player
+  // going is the last chance to say it won't be.
+  useEffect(() => discardPrefetched, [discardPrefetched]);
   const next = session.next_up;
   const creditsAt = session.markers.find((marker) => marker.kind === "credits")?.start ?? (duration > 120 ? duration - 20 : Infinity);
   const inCredits = usePlayheadValue(playhead, (seconds) => seconds >= creditsAt);
@@ -248,11 +236,8 @@ export function Player({
 
   // Warm the next episode as soon as Up next shows.
   useEffect(() => {
-    if (showUpNext && next && !prefetched.current) {
-      prefetched.current = true;
-      onPrefetch(next);
-    }
-  }, [showUpNext, next, onPrefetch]);
+    if (showUpNext && next && !prefetched.current) prefetch(next);
+  }, [showUpNext, next, prefetch]);
 
   // "Always skip" is the show's preference from now on: saved, and its page's
   // copy refreshed. A failure gets the shared toast; this session skips anyway.
@@ -320,11 +305,7 @@ export function Player({
   const changeAudio = useCallback((change: Partial<{ levelling: boolean; night: boolean }>) => {
     setAudioPrefs((currentPrefs) => {
       const nextPrefs = { ...currentPrefs, ...change };
-      try {
-        localStorage.setItem(AUDIO_KEY, JSON.stringify(nextPrefs));
-      } catch {
-        // A nicety.
-      }
+      storeAudio(nextPrefs);
       return nextPrefs;
     });
   }, []);
@@ -408,12 +389,14 @@ export function Player({
       recovered.add("audio resynced", element.currentTime);
       setResyncs((count) => count + 1);
     };
-    // A start that never comes is a failure too: thirty seconds of nothing.
-    const startTimer = window.setTimeout(() => {
-      if (element.readyState < 2 && !element.error) fallBack({ failureClass: "stalled", cause: "nothing to show after 30 s" });
-    }, 30_000);
+    // A start that never comes is a failure too: thirty seconds of nothing —
+    // or forty-five while the init segment or first fragment is still being
+    // made (a cold share opening a file, which a heavier rung wouldn't fix).
+    const stopWatchingStart = watchStart(element, attached.startPending, (seconds) =>
+      fallBack({ failureClass: "stalled", cause: `nothing to show after ${seconds} s` }),
+    );
     return () => {
-      window.clearTimeout(startTimer);
+      stopWatchingStart();
       detachedAt.current = { startAt, at: element.readyState > 0 ? element.currentTime : from };
       onResync.current = null;
       recovered.flush();
@@ -451,7 +434,17 @@ export function Player({
       const climb = onUpgradeRef.current;
       if (session.fallback?.upgradable && climb && !upgradeTried.current && played.current >= 120) {
         upgradeTried.current = true;
-        void climb(target).catch(() => undefined);
+        // The better session starts at the target: seeking this one there
+        // too would restart its transcoder for nothing, competing with the
+        // new run. Only if no better one comes does this one go there.
+        playhead.set(target);
+        reveal();
+        void climb(target)
+          .catch(() => false)
+          .then((climbed) => {
+            if (!climbed) seek(target, { now: true });
+          });
+        return;
       }
       seek(target, { now });
       playhead.set(target);
@@ -504,21 +497,13 @@ export function Player({
     if (seekRequest) jumpTo(seekRequest.at);
   }, [seekRequest]);
 
-  // A key, read with the player as it is now: the listener below is added
-  // once per player with controls, not again on every render.
-  const onKey = useEffectEvent((event: KeyboardEvent) => {
-    if (notAShortcut(event)) return;
-    if (
-      inline &&
-      event.target instanceof Element &&
-      !frame.current?.contains(event.target) &&
-      event.target.closest(PAGE_CONTROLS)
-    )
-      return;
-    const element = video.current;
-    if (!element) return;
-    const taken = runPlayerKey(event.key, {
-      element,
+  // The keyboard, read with the player as it is when a key comes.
+  usePlayerShortcuts({
+    enabled: chrome,
+    inline,
+    frame,
+    video,
+    actions: () => ({
       position,
       seekTo,
       togglePlay,
@@ -530,6 +515,8 @@ export function Player({
           if (muted) changeVolume(volume || storedVolume());
           return;
         }
+        const element = video.current;
+        if (!element) return;
         element.muted = !element.muted;
         setMuted(element.muted);
         rememberMuted(element.muted);
@@ -562,18 +549,8 @@ export function Player({
         else return false;
         return true;
       },
-    });
-    if (taken) event.preventDefault();
+    }),
   });
-  useEffect(() => {
-    // Shortcuts belong to a player with its controls; a mini-player in the
-    // corner mustn't take the keys of the page underneath it, nor one in a
-    // page those of the page's own buttons and fields.
-    if (!chrome) return;
-    const listener = (event: KeyboardEvent) => onKey(event);
-    document.addEventListener("keydown", listener);
-    return () => document.removeEventListener("keydown", listener);
-  }, [chrome]);
 
   // Said once per element (the ref above runs every render), and taken back when it goes.
   useEffect(() => {
@@ -583,6 +560,25 @@ export function Player({
   }, [onVideo, videoElement]);
 
   const hidden = !controls && playing;
+  // A subtitle chosen from the menu, or none: one drawn into the picture
+  // takes a new session from here, and choosing another takes it out again.
+  const chooseSubtitle = (track: SubtitleTrack | null) => {
+    const position = video.current?.currentTime ?? playhead.get();
+    if (track?.burn) {
+      setSubtitleId(null);
+      if (track.stream_index !== null) onChooseBurn(track.stream_index, position);
+      return;
+    }
+    setSubtitleId(track?.id ?? null);
+    rememberSubtitle(track);
+    if (session.burned_subtitle) onChooseBurn(null, position);
+  };
+  // The corner's and the inset's own small controls.
+  const transport = { playing, playhead, duration, onToggle: togglePlay, onStep: (seconds: number) => seekTo(playhead.get() + seconds) };
+  const closeFromOverlay = () => {
+    report();
+    onClose?.();
+  };
 
   return (
     <div
@@ -661,6 +657,8 @@ export function Player({
         }}
         onWaiting={(event) => stall.onWaiting(event.currentTarget)}
         onPlaying={(event) => stall.onPlaying(event.currentTarget)}
+        onSeeking={(event) => stall.onSeeking(event.currentTarget)}
+        onSeeked={stall.onSeeked}
         onProgress={(event) => {
           const ranges = event.currentTarget.buffered;
           buffered.set(ranges.length > 0 ? ranges.end(ranges.length - 1) : 0);
@@ -716,55 +714,18 @@ export function Player({
         </Button>
       ) : null}
       {asInset && inset ? (
-        <AtProgress playhead={playhead} duration={duration}>
-          {(progress) => (
-            <PipControls
-              title={session.title}
-              subtitle={session.subtitle}
-              audio={inset.audio}
-              heard={!silenced}
-              onAudio={inset.onAudio}
-              onSwap={inset.onSwap}
-              onClose={() => {
-                report();
-                onClose?.();
-              }}
-              progress={progress}
-            >
-              <MiniTransport playing={playing} onToggle={togglePlay} onStep={(seconds) => seekTo(playhead.get() + seconds)} />
-            </PipControls>
-          )}
-        </AtProgress>
+        <InsetControls
+          title={session.title}
+          subtitle={session.subtitle}
+          audio={inset.audio}
+          heard={!silenced}
+          onAudio={inset.onAudio}
+          onSwap={inset.onSwap}
+          onClose={closeFromOverlay}
+          transport={transport}
+        />
       ) : chrome ? null : (
-        <div className="pointer-events-none absolute inset-0 flex flex-col justify-between bg-gradient-to-b from-background/90 via-background/20 to-background/90 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
-          <div className="pointer-events-auto flex items-center gap-1 p-2">
-            <Link
-              to={backPath}
-              draggable={false}
-              title={session.subtitle ? `${session.title} · ${session.subtitle}` : session.title}
-              className="min-w-0 flex-1 truncate px-1 text-sm font-semibold text-foreground drop-shadow hover:underline"
-            >
-              {session.title}
-            </Link>
-            <IconButton label="Expand" className={MINI_BUTTON} onClick={onExpand}>
-              <Expand className="h-4 w-4" aria-hidden />
-            </IconButton>
-            <IconButton label="Close player" className={MINI_BUTTON} onClick={() => {
-              report();
-              onClose?.();
-            }}>
-              <X className="h-4 w-4" aria-hidden />
-            </IconButton>
-          </div>
-          <div className="pointer-events-auto flex items-center justify-center gap-3 pb-2">
-            <MiniTransport playing={playing} onToggle={togglePlay} onStep={(seconds) => seekTo(playhead.get() + seconds)} />
-          </div>
-          <div className="h-0.5 bg-foreground/20">
-            <AtProgress playhead={playhead} duration={duration}>
-              {(progress) => <div className="h-full bg-primary" style={{ width: `${progress * 100}%` }} />}
-            </AtProgress>
-          </div>
-        </div>
+        <CornerControls title={session.title} subtitle={session.subtitle} backPath={backPath} onExpand={onExpand} onClose={closeFromOverlay} transport={transport} />
       )}
       {chrome ? null : <FrameCorners cornerProps={mini.cornerProps} />}
 
@@ -788,7 +749,7 @@ export function Player({
               setAutoplayOffers(on);
               rememberAutoplay(on);
             }}
-            onPrefetch={onPrefetch}
+            onPrefetch={prefetch}
             onPlay={(chosen, automatic) => {
               setBingeCount(automatic ? bingeCount() + 1 : 0);
               onNext(chosen);
@@ -807,11 +768,11 @@ export function Player({
         {full || windowed || fullscreen ? (
         <div className="pointer-events-auto relative flex items-center gap-3 bg-gradient-to-b from-background/80 to-transparent px-4 pb-10 pt-4 sm:px-6">
           {full ? (
-            <IconButton label="Back" size="lg" onClick={goBack}>
+            <IconButton label="Back" tooltip={false} size="lg" onClick={goBack}>
               <ArrowLeft className="h-5 w-5" aria-hidden />
             </IconButton>
           ) : windowed && !fullscreen ? (
-            <IconButton label="Exit full window (Esc)" size="lg" onClick={() => onSize?.("normal")}>
+            <IconButton label="Exit full window (Esc)" tooltip={false} size="lg" onClick={() => onSize?.("normal")}>
               <Minimize2 className="h-5 w-5" aria-hidden />
             </IconButton>
           ) : null}
@@ -824,7 +785,7 @@ export function Player({
             {session.subtitle ? <p className="truncate text-sm text-muted">{session.subtitle}</p> : null}
           </div>
           {full && related ? (
-            <IconButton label="Related" size="lg" aria-pressed={showRelated} onClick={() => setShowRelated(!showRelated)}>
+            <IconButton label="Related" tooltip={false} size="lg" aria-pressed={showRelated} onClick={() => setShowRelated(!showRelated)}>
               <ListVideo className="h-5 w-5" aria-hidden />
             </IconButton>
           ) : null}
@@ -863,6 +824,7 @@ export function Player({
             onPlay={() => advance(!stillWatching)}
             onDismiss={() => {
               setUpNextDismissed(true);
+              discardPrefetched();
               if (stillWatching) goBack();
             }}
           />
@@ -874,79 +836,35 @@ export function Player({
         ) : null}
 
         {/* The end screen's Replay and Close stand in for the controls. */}
-        <div className={cn("pointer-events-auto space-y-2 bg-gradient-to-t from-background/90 to-transparent px-4 pb-4 pt-12 sm:px-6", over && endScreen && "invisible")}>
-          <AtPlayhead playhead={playhead}>
-            {(current) => (
-              <AtPlayhead playhead={buffered}>
-                {(loaded) => (
-                  <SeekBar current={current} duration={duration} buffered={loaded} chapters={session.chapters} segments={session.segments} trickplay={session.trickplay} onSeek={(seconds) => seekTo(seconds, { now: true })} />
-                )}
-              </AtPlayhead>
-            )}
-          </AtPlayhead>
-          <div className="flex items-center gap-1 sm:gap-2">
-            <PlayPauseButton playing={playing} onToggle={togglePlay} />
-            <IconButton label="Stop" size="lg" onClick={stop}>
-              <Square className="h-5 w-5 fill-current" aria-hidden />
-            </IconButton>
-            <IconButton label="Rewind 10 seconds (j)" size="lg" onClick={() => seekTo(playhead.get() - 10)}>
-              <RotateCcw className="h-5 w-5" aria-hidden />
-            </IconButton>
-            <IconButton label="Skip forward 10 seconds (l)" size="lg" onClick={() => seekTo(playhead.get() + 10)}>
-              <RotateCw className="h-5 w-5" aria-hidden />
-            </IconButton>
-            <VolumeControl quiet={quiet} volume={volume} onToggleMute={toggleMute} onVolume={changeVolume} />
-            <span className="ml-2 font-mono text-sm tabular-nums text-muted">
-              <AtPlayhead playhead={playhead}>{(current) => formatClock(current)}</AtPlayhead> / {formatClock(duration)}
-            </span>
-            <span className="flex-1" />
-            <SubtitleMenu
-              name="subtitle-track"
-              tracks={session.subtitles}
-              offChecked={subtitleId === null && !session.burned_subtitle}
-              checked={(track) => (track.burn ? track.id === session.burned_subtitle : track.id === subtitleId && !session.burned_subtitle)}
-              label={(track) => (track.burn ? `${subtitleLabel(track)} (drawn in; converts the video)` : subtitleLabel(track))}
-              onOff={() => {
-                setSubtitleId(null);
-                rememberSubtitle(null);
-                if (session.burned_subtitle) onChooseBurn(null, video.current?.currentTime ?? playhead.get());
-              }}
-              onPick={(track) => {
-                const position = video.current?.currentTime ?? playhead.get();
-                if (track.burn) {
-                  setSubtitleId(null);
-                  if (track.stream_index !== null) onChooseBurn(track.stream_index, position);
-                  return;
-                }
-                setSubtitleId(track.id);
-                rememberSubtitle(track);
-                if (session.burned_subtitle) onChooseBurn(null, position);
-              }}
-            />
-            <AudioMenu
-              tracks={session.media_file?.audio ?? []}
-              current={session.audio_stream_index}
-              onChoose={(index) => onChooseAudio(index, video.current?.currentTime ?? playhead.get())}
-            />
-            <PipPicker playing={{ kind: "title", playable: item.kind, id: item.id, title: session.title }} />
-            <SettingsMenu
-              rate={rate}
-              onRate={setRate}
-              levelling={audioPrefs.levelling}
-              night={audioPrefs.night}
-              nightDisabled={!audioGraph && !(safariHls && hasMediaSource())}
-              onAudio={changeAudio}
-              fillWindow={inline ? fillWindow : null}
-              onFillWindow={changeFillWindow}
-            />
-            {inline ? (
-              <IconButton label={size === "normal" ? "Full Width (t)" : "Normal (t)"} size="lg" onClick={toggleSize}>
-                {size === "normal" ? <UnfoldHorizontal className="h-5 w-5" aria-hidden /> : <FoldHorizontal className="h-5 w-5" aria-hidden />}
-              </IconButton>
-            ) : null}
-            <FullscreenButton fullscreen={fullscreen} onToggle={toggleFullscreen} />
-          </div>
-        </div>
+        <ControlBar
+          item={item}
+          session={session}
+          playhead={playhead}
+          buffered={buffered}
+          duration={duration}
+          invisible={over && endScreen !== null}
+          playing={playing}
+          onTogglePlay={togglePlay}
+          onStop={stop}
+          onSeek={seekTo}
+          volume={{ quiet, level: volume, onToggleMute: toggleMute, onChange: changeVolume }}
+          subtitleId={subtitleId}
+          onSubtitle={chooseSubtitle}
+          onAudioTrack={(index) => onChooseAudio(index, video.current?.currentTime ?? playhead.get())}
+          settings={{
+            rate,
+            onRate: setRate,
+            audio: audioPrefs,
+            nightDisabled: !audioGraph && !(safariHls && hasMediaSource()),
+            onAudio: changeAudio,
+            fillWindow: inline ? fillWindow : null,
+            onFillWindow: changeFillWindow,
+          }}
+          size={inline ? size : null}
+          onToggleSize={toggleSize}
+          fullscreen={fullscreen}
+          onToggleFullscreen={toggleFullscreen}
+        />
         {showKeys ? <KeySheet onClose={() => setShowKeys(false)} /> : null}
       </div>
       ) : null}
@@ -954,4 +872,4 @@ export function Player({
       {full && showRelated ? <RelatedPanel item={item} session={session} onClose={() => setShowRelated(false)} /> : null}
     </div>
   );
-}
+});

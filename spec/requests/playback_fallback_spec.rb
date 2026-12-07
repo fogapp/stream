@@ -126,6 +126,27 @@ RSpec.describe "Playback fallback", type: :request do
     expect(response).to have_http_status(:no_content)
   end
 
+  # Supervisor#go_smaller: a CPU that couldn't keep up, even at its faster preset.
+  it "carries a conversion that was too slow on a rung smaller, faster still, and never climbs back" do
+    first = play(movie_with("h264_aac.mp4"))
+    converted = fall_back(first["id"], "decode")
+    expect(converted["method"]).to eq("video_transcode")
+    session = PlaybackSession.find(converted["id"])
+    video = session.decision["video"].merge("height" => 1080)
+    session.update_columns(decision: session.decision.merge("video" => video, # rubocop:disable Rails/SkipsModelValidations
+      "constraints" => session.decision["constraints"].merge("faster" => true)))
+    TranscodeRun.create!(playback_session: session, state: "exited", failure: "too_slow", argv: [], encoder: "software", start_gop: 0,
+      variant: 0, started_at: 1.minute.ago, finished_at: Time.current)
+
+    smaller = fall_back(converted["id"], "server", position: 40.0, cause: "the transcoder gave up (424)")
+    expect(response).to have_http_status(:created)
+    expect(smaller).to include("method" => "video_transcode", "resume_at" => 40.0)
+    expect(smaller["fallback"]).to include("failure_class" => "server", "upgradable" => false)
+    expect(PlaybackSession.find(smaller["id"]).decision["constraints"]).to include("faster" => true, "max_height" => 720)
+    post "/api/v1/playback_sessions/#{smaller['id']}/upgrade", headers: auth_headers(user), as: :json
+    expect(response).to have_http_status(:no_content)
+  end
+
   it "has nothing to climb back to after a failure that was the client's own" do
     lower = fall_back(play(movie_with("h264_aac.mp4"))["id"], "decode")
     post "/api/v1/playback_sessions/#{lower['id']}/upgrade", headers: auth_headers(user), as: :json

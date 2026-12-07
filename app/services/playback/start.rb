@@ -29,8 +29,10 @@ module Playback
     end
 
     # The file asked for (`wanted`), else the one that plays most cheaply
-    # here, largest first among equals. Each from what plays on this kind of
-    # client have taught (R3).
+    # here, largest first among equals, and the oldest of identical ones:
+    # the rows come back in no set order, and a press that picked another
+    # twin each time found nothing the last one had warmed. Each from what
+    # plays on this kind of client have taught (R3).
     sig do
       params(playable: T.any(Movie, Episode, Extra, Video, Clip), client: Client, max_height: Integer, wanted: T.nilable(String))
         .returns(T.nilable([ MediaFile, Decision ]))
@@ -49,7 +51,7 @@ module Playback
       return [ pinned, decide.call(pinned) ] if pinned
 
       files.map { |file| [ file, decide.call(file) ] }
-        .min_by { |file, decision| [ decision.playable? ? 0 : 1, COST.fetch(decision.method), -file.size ] }
+        .min_by { |file, decision| [ decision.playable? ? 0 : 1, COST.fetch(decision.method), -file.size, file.created_at, file.id ] }
     end
 
     # The chosen decision, put where it runs. A copy that would wait on a
@@ -77,8 +79,8 @@ module Playback
         announce: T::Boolean).returns(PlaybackSession)
     end
     def self.file(decision, position:, live:, attributes:, note: {}, announce: true)
-      session = create(decision, live, attributes, note)
-      warm(session, position) if decision.method.streamed?
+      session = create(decision, live, attributes, note) { |built| warm_from(built, position) if decision.method.streamed? }
+      Signal.request(session.id, T.must(session.run_start)) if decision.method.streamed?
       announced(session, position) if announce
       session
     end
@@ -95,13 +97,16 @@ module Playback
     end
 
     sig do
-      params(decision: Decision, live: String, attributes: T::Hash[Symbol, T.untyped], note: T::Hash[String, T.untyped]).returns(PlaybackSession)
+      params(decision: Decision, live: String, attributes: T::Hash[Symbol, T.untyped], note: T::Hash[String, T.untyped],
+        before_save: T.nilable(T.proc.params(session: PlaybackSession).void)).returns(PlaybackSession)
     end
-    def self.create(decision, live, attributes, note)
+    def self.create(decision, live, attributes, note, &before_save)
       method = decision.method.serialize
       now = Time.current
-      session = PlaybackSession.create!(attributes.merge(method: method, decision: decision.to_h.merge(note),
+      session = PlaybackSession.new(attributes.merge(method: method, decision: decision.to_h.merge(note),
         audio_stream_index: decision.audio&.index, started_at: now, last_seen_at: now))
+      before_save&.call(session)
+      session.save!
       # How the household's plays go: the share that isn't direct is what
       # the transcoder costs (media invariant 3).
       Glass.increment("playback.sessions", tags: { method: method, live: live })
@@ -110,16 +115,16 @@ module Playback
     end
     private_class_method :create
 
-    # Start the transcoder where the viewer will be, so the first segment is
-    # ready by the time the player asks for it.
+    # Where the transcoder starts: the segment the viewer will be at, so the
+    # first one is ready by the time the player asks for it (Signal.request,
+    # once the session is saved). Worked out before the INSERT, so it's one
+    # write, not a write and an update.
     sig { params(session: PlaybackSession, position: Float).void }
-    def self.warm(session, position)
+    def self.warm_from(session, position)
       plan = SegmentPlan.for(session)
-      segment = plan.segments.fetch(plan.segment_at((position * 1000).round))
-      session.update_columns(run_start: segment.first_gop) # rubocop:disable Rails/SkipsModelValidations
-      Signal.request(session.id, segment.first_gop)
+      session.run_start = plan.segments.fetch(plan.segment_at((position * 1000).round)).first_gop
     end
-    private_class_method :warm
+    private_class_method :warm_from
 
     # Tuned ahead isn't watching: its start is when someone changes to it.
     sig { params(session: PlaybackSession, position: Float).void }

@@ -78,8 +78,41 @@ module Playback
       return true if failure.transient?
       return false unless failure == PlaybackSession::FailureClass::Server
 
-      last = TranscodeRun.where(playback_session_id: session.id).failed.order(:created_at).last
-      [ TranscodeRun::Failure::Stalled, TranscodeRun::Failure::Lost ].include?(last&.failure_enum)
+      [ TranscodeRun::Failure::Stalled, TranscodeRun::Failure::Lost, TranscodeRun::Failure::Handover, TranscodeRun::Failure::TooSlow ]
+        .include?(last_run_failure(session))
+    end
+
+    # A session let go when its remote transcoder went away and this one
+    # couldn't carry on its stream (Supervisor#hand_over): the same rung
+    # again, placed afresh — nothing about the file or this client failed.
+    sig { params(session: PlaybackSession, failure: PlaybackSession::FailureClass).returns(T::Boolean) }
+    def self.handed_over?(session, failure)
+      failure == PlaybackSession::FailureClass::Server && last_run_failure(session) == TranscodeRun::Failure::Handover
+    end
+
+    # A session let go because this machine couldn't convert it as fast as
+    # it plays, even with a faster preset (Supervisor#go_smaller, EncodeSpeed).
+    sig { params(session: PlaybackSession, failure: PlaybackSession::FailureClass).returns(T::Boolean) }
+    def self.too_slow?(session, failure)
+      failure == PlaybackSession::FailureClass::Server && last_run_failure(session) == TranscodeRun::Failure::TooSlow
+    end
+
+    # The same rung for a conversion that was too slow, a rung smaller —
+    # kept, with its faster preset, on the constraints of every session
+    # that follows from it, so a later fallback doesn't climb back.
+    sig { params(failed: PlaybackSession).returns(Constraints) }
+    def self.smaller(failed)
+      constraints = failed.constraints
+      height = failed.stored_decision.video&.fetch("height", nil)
+      return constraints unless height.is_a?(Integer)
+
+      constraints.with(max_height: EncodeSpeed.smaller_height(height) || height)
+    end
+    private_class_method :smaller
+
+    sig { params(session: PlaybackSession).returns(T.nilable(TranscodeRun::Failure)) }
+    def self.last_run_failure(session)
+      TranscodeRun.where(playback_session_id: session.id).failed.order(:created_at).last&.failure_enum
     end
 
     # The next rung down from a failed session that really is another way
@@ -93,6 +126,8 @@ module Playback
       stored = failed.stored_decision
       upgraded_from = stored.upgraded_from
       return place_and_fit(failed, file, upgraded_from) if upgraded_from
+      return place_and_fit(failed, file, failed.constraints) if handed_over?(failed, failure)
+      return place_and_fit(failed, file, smaller(failed)) if too_slow?(failed, failure)
 
       method = failed.method_enum
       constraints = failed.constraints

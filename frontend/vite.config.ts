@@ -7,7 +7,7 @@ const apiTarget = process.env.API_TARGET ?? "http://localhost:3003";
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
-  resolve: { alias: { "@": path.resolve(__dirname, "./src") } },
+  resolve: { alias: [{ find: "@", replacement: path.resolve(__dirname, "./src") }, { find: /^cn$/, replacement: path.resolve(__dirname, "./src/fog-ui.cn.ts") }] },
   // JASSUB finds its worker and WASM with new URL(..., import.meta.url);
   // pre-bundling would move the module away from the files it points at.
   optimizeDeps: { exclude: ["jassub"] },

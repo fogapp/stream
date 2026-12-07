@@ -19,7 +19,7 @@ class EmbedTitlesJob < ApplicationJob
       stale = stale.includes(:credits) unless model == Video
       stale.each do |title|
         vector = Recommendations::Embedder.vector(title)
-        title.update_columns(embedding: vector, embedded_at: Time.current) # rubocop:disable Rails/SkipsModelValidations
+        Vectors.store(title, vector)
       end
     end
   end

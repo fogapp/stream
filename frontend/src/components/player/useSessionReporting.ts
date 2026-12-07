@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { captureStill } from "@/lib/lastWatched";
 import { beaconProgress, postEvents, postProgress, type PlaybackEventReport } from "@/lib/playbackSession";
 import { refreshWatched } from "@/lib/watched";
+import { useLatest } from "@/hooks/useLatest";
 
 const REPORT_EVERY_MS = 10_000;
 
@@ -26,6 +27,10 @@ export function useSessionEvents(url: string) {
  * playing, every ten seconds, and a final report however it's left. Its
  * cleanup is that final report, so this is called after the effect that
  * attaches the source — the same order of leaving, whatever else moves.
+ *
+ * Closing the page ends the play. Leaving the screen does too, unless
+ * `leavingEnds` is false: a Grid channel's deck owns its session, and keeps
+ * it for Last or lets it go itself.
  */
 export function useSessionReporting({
   video,
@@ -33,6 +38,8 @@ export function useSessionReporting({
   playing,
   flushEvents,
   onReport,
+  beforeReport,
+  leavingEnds = true,
 }: {
   video: RefObject<HTMLVideoElement | null>;
   url: string;
@@ -40,12 +47,14 @@ export function useSessionReporting({
   flushEvents: () => void;
   /** Each report, with the frame on screen when it's stopping or leaving. */
   onReport?: (position: number, duration: number, still: string | null) => void;
+  /** Called with the element before each report is sent (a channel remembers how far behind live it is). */
+  beforeReport?: (element: HTMLVideoElement) => void;
+  leavingEnds?: boolean;
 }) {
-  // Held in a ref: a new callback each render mustn't re-run what depends on report.
-  const onReportRef = useRef(onReport);
-  useEffect(() => {
-    onReportRef.current = onReport;
-  }, [onReport]);
+  // Held in refs: a new callback each render mustn't re-run what depends on report.
+  const onReportRef = useLatest(onReport);
+  const beforeReportRef = useLatest(beforeReport);
+  const leavingEndsRef = useLatest(leavingEnds);
 
   // The first report that finds it watched refreshes what it moves —
   // Continue watching on the page under the corner, Up next, badges — at
@@ -60,10 +69,11 @@ export function useSessionReporting({
     (ended = false, leaving = false) => {
       const element = video.current;
       if (!element || !Number.isFinite(element.currentTime)) return;
+      beforeReportRef.current?.(element);
       // The frame on screen, for the corner card after a reload: drawn only
       // when stopping or leaving, not on every timed report while playing.
-      const still = ended || element.paused ? captureStill(element) : null;
-      onReportRef.current?.(element.currentTime, Number.isFinite(element.duration) ? element.duration : 0, still);
+      const onReported = onReportRef.current;
+      if (onReported) onReported(element.currentTime, Number.isFinite(element.duration) ? element.duration : 0, ended || element.paused ? captureStill(element) : null);
       const body = { position: element.currentTime, ended };
       // A beacon survives the page closing; a fetch might not.
       if (leaving && beaconProgress(url, body)) return;
@@ -73,7 +83,7 @@ export function useSessionReporting({
         refreshWatched(queryClient);
       });
     },
-    [video, url, queryClient],
+    [video, url, queryClient, onReportRef, beforeReportRef],
   );
 
   useEffect(() => {
@@ -92,9 +102,13 @@ export function useSessionReporting({
     window.addEventListener("pagehide", onHide);
     return () => {
       window.removeEventListener("pagehide", onHide);
-      onHide();
+      if (leavingEndsRef.current) onHide();
+      else {
+        flushEvents();
+        report();
+      }
     };
-  }, [report, flushEvents]);
+  }, [report, flushEvents, leavingEndsRef]);
 
   return report;
 }

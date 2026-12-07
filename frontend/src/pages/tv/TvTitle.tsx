@@ -2,9 +2,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useParams } from "react-router-dom";
 import { Play, RotateCcw } from "lucide-react";
-import { api } from "@/api/client";
-import { keys } from "@/lib/queryKeys";
-import { seasonQuery } from "@/lib/queries";
+import { defaultSeason, movieQuery, seasonQuery, showQuery } from "@/lib/queries";
 import { formatClock } from "@/lib/format";
 import { ArtworkImage } from "@/components/viewing/ArtworkImage";
 import { TvShell } from "@/components/tv/TvShell";
@@ -16,14 +14,26 @@ const BUTTON = "inline-flex items-center gap-3 rounded-[var(--radius-card)] bg-s
 /** A movie or show on the TV: its picture, what it's about, and Play. */
 export function TvTitle({ kind }: { kind: "movie" | "show" }) {
   const { id = "" } = useParams();
-  const title = useQuery({
-    queryKey: kind === "movie" ? keys.movies.detail(id) : keys.shows.detail(id),
-    queryFn: ({ signal }) => api.get<MovieDetail | ShowDetail>(`/${kind === "movie" ? "movies" : "shows"}/${id}`, { signal }),
-  });
+  return kind === "movie" ? <TvMovie id={id} /> : <TvShow id={id} />;
+}
+
+function TvMovie({ id }: { id: string }) {
+  const movie = useQuery(movieQuery(id));
   return (
-    <TvShell ready={Boolean(title.data)}>
-      <QueryState query={title} errorMessage={`Could not load this ${kind}.`}>
-        {(data) => (kind === "movie" ? <MovieView movie={data as MovieDetail} /> : <ShowView show={data as ShowDetail} />)}
+    <TvShell ready={Boolean(movie.data)}>
+      <QueryState query={movie} errorMessage="Could not load this movie.">
+        {(data) => <MovieView movie={data} />}
+      </QueryState>
+    </TvShell>
+  );
+}
+
+function TvShow({ id }: { id: string }) {
+  const show = useQuery(showQuery(id));
+  return (
+    <TvShell ready={Boolean(show.data)}>
+      <QueryState query={show} errorMessage="Could not load this show.">
+        {(data) => <ShowView show={data} />}
       </QueryState>
     </TvShell>
   );
@@ -71,7 +81,7 @@ function MovieView({ movie }: { movie: MovieDetail }) {
 function ShowView({ show }: { show: ShowDetail }) {
   const navigate = useNavigate();
   const seasons = show.seasons.filter((season) => season.available_count > 0);
-  const [season, setSeason] = useState(seasons.find((candidate) => candidate.season_number > 0)?.season_number ?? seasons[0]?.season_number);
+  const [season, setSeason] = useState(defaultSeason(show));
   const detail = useQuery({
     ...seasonQuery(show.id, season ?? 0),
     enabled: season !== undefined,

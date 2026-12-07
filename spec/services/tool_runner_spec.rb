@@ -121,6 +121,28 @@ RSpec.describe ToolRunner do
       expect(result).to be_success
       expect(lines).to eq([ "a\n", "b\n" ])
     end
+
+    # ffmpeg's -progress talks twice a second; the hold is the queue
+    # database, asked once a poll rather than once a line.
+    it "asks the hold about once a poll however fast the tool talks" do
+      asked = 0
+      script = "i=0; while [ $i -lt 60 ]; do echo out_time_us=$i; i=$((i+1)); sleep 0.05; done"
+
+      result = described_class.run_advancing([ "sh", "-c", script ], stall_timeout: 5, hold: -> { asked += 1; false })
+
+      expect(result).to be_success
+      expect(asked).to be_between(1, 6)
+    end
+
+    it "counts the time its tools stood still for the step timing them" do
+      holding = true
+      Thread.new { sleep 1.5; holding = false }
+      before = described_class.held_seconds
+
+      described_class.each_line([ "sh", "-c", "sleep 0.3; echo a" ], idle_timeout: 5, hold: -> { holding }) { nil }
+
+      expect(described_class.held_seconds - before).to be_between(1.0, 3.5)
+    end
   end
 
   it "keeps the end of a streaming tool's stderr, where ffmpeg's summary is" do

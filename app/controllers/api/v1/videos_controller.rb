@@ -30,27 +30,27 @@ module Api
 
         flag = bool_param(:watched, default: true)
         scope = flag ? feed.where.not(id: finished.select(:playable_id)) : feed.where(id: finished.select(:playable_id))
-        scope.find_each { |video| Playback::Progress.mark(current_profile!, video, watched: flag) }
+        scope.find_in_batches(batch_size: Playback::Progress::MARK_BATCH) { |videos| Playback::Progress.mark_all(current_profile!, videos, watched: flag) }
         head :no_content
       end
 
       sig { void }
       def show
         file = video.best_file
-        state = WatchState.find_by(profile: current_profile!, playable: video)
         more = Channels::Catalog.more_from_channel(current_profile!, video, limit: MORE)
         # Beside More from the channel, and not what it already shows.
         related = Recommendations::Similar.videos(video, exclude: more.map(&:id))
-        card = Channels::Catalog.cards(current_profile!, [ video ]).first || {}
-        render json: card.merge(
+        # One set of cards for everything on the page, end screen included.
+        cards = Viewing::Cards.new(current_profile!).prime([ video, *more, *related ])
+        render json: cards.card(video).merge(
           description: video.description, tags: video.tags, url: video.url, youtube_id: video.youtube_id,
           source: video.source_enum, identity: video.identity_enum,
           youtube_candidates: Video::UNIDENTIFIED.include?(video.identity_enum) ? video.youtube_candidates : [],
           chapters: Channels::Catalog.chapters(video, file),
-          playable: !file.nil?, resume_at: state&.resume_seconds,
-          more_from_channel: Channels::Catalog.cards(current_profile!, more),
-          related: Channels::Catalog.cards(current_profile!, related),
-          end_screen: Channels::EndScreen.json(current_profile!, video, more: more, related: related),
+          playable: !file.nil?, resume_at: cards.state(video)&.resume_seconds,
+          more_from_channel: more.map { |each| cards.card(each) },
+          related: related.map { |each| cards.card(each) },
+          end_screen: Channels::EndScreen.json(video, more: more, related: related, cards: cards),
           retention: retention
         )
       end

@@ -9,7 +9,7 @@ cd "$(dirname "$0")/.."
 
 PALETTE='(bg|text|border|ring|fill|stroke|from|via|to)-(slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-[0-9]{2,3}'
 
-hits=$(grep -rEn "$PALETTE" frontend/src --include='*.ts' --include='*.tsx' || true)
+hits=$(grep -rEn "$PALETTE" frontend/src --exclude-dir=fog-ui --include='*.ts' --include='*.tsx' || true)
 
 if [ -n "$hits" ]; then
   echo "Raw palette colors found — use semantic tokens from src/index.css:"
@@ -18,3 +18,7 @@ if [ -n "$hits" ]; then
 fi
 
 echo "design-guard: no raw palette colors."
+
+# fog-ui components are copies; they change upstream in fog-ui, never here.
+# (The scan above skips them: they are shadcn as upstream ships it, linted in fog-ui.)
+bin/fog-ui-check || exit 1

@@ -48,8 +48,11 @@ production:
     # page load opened (and re-prepared) a connection per request it sent
     # at once: thirteen requests at 200-350 ms instead of single digits
     # (Glass, 2026-10-22 08:28:58). Each process still opens only as many
-    # as it has ever needed at once, at most its pool.
-    idle_timeout: 0
+    # as it has ever needed at once, at most its pool. That's for web: the
+    # worker (bin/jobs) sets DB_IDLE_TIMEOUT=60, so the connections a job
+    # thread opened close again — kept, they held the shared cluster's slots
+    # for good. Cache and queue inherit it with the rest of primary.
+    idle_timeout: <%= ENV.fetch("DB_IDLE_TIMEOUT", 0).to_i %>
   cache:
     <<: *primary_production
     database: stream_production_cache

@@ -21,8 +21,6 @@ module Libraries
     SETTLE = T.let(2.minutes, ActiveSupport::Duration)
     # More changed folders than this is a reorganization: scan it all.
     MAX_TARGETED = 25
-    # Folder listings and stats in flight at once over the share.
-    LOOKUPS_AT_ONCE = 8
 
     sig { params(library: Library, now: T.any(Time, ActiveSupport::TimeWithZone)).void }
     def initialize(library, now: Time.current)
@@ -97,10 +95,10 @@ module Libraries
       found = T.let({}, T::Hash[String, Integer])
       level = T.let([ "" ], T::Array[String])
       depth.times do
-        candidates = in_parallel(level) do |relative|
+        candidates = Parallel.map(level) do |relative|
           children(File.join(root, relative)).map { |name| relative.empty? ? name : File.join(relative, name) }
         end.flatten
-        stats = in_parallel(candidates) { |child| stat(File.join(root, child)) }
+        stats = Parallel.map(candidates) { |child| stat(File.join(root, child)) }
         level = candidates.zip(stats).filter_map do |child, stat|
           next if stat.nil? || !(stat.directory? || MediaFile.video_path?(child))
 
@@ -109,22 +107,6 @@ module Libraries
         end
       end
       found
-    end
-
-    # `items` mapped a few at a time, in order. A stat over the NAS is a
-    # round trip that leaves the CPU idle, and a shows library is thousands
-    # of them every five minutes: one after another they were half of all
-    # job time (Glass, 2026-10-22: p95 26 s, 85% of it in File.stat).
-    sig do
-      type_parameters(:In, :Out)
-        .params(items: T::Array[T.type_parameter(:In)], blk: T.proc.params(item: T.type_parameter(:In)).returns(T.type_parameter(:Out)))
-        .returns(T::Array[T.type_parameter(:Out)])
-    end
-    def in_parallel(items, &blk)
-      return items.map(&blk) if items.size < 2
-
-      slices = items.each_slice((items.size / LOOKUPS_AT_ONCE.to_f).ceil).to_a
-      slices.map { |slice| Thread.new { slice.map(&blk) } }.flat_map(&:value)
     end
 
     # A folder that went away while being listed has nothing in it.

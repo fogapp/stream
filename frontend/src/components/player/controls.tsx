@@ -1,7 +1,7 @@
 import type { KeyboardEvent, MouseEvent, ReactNode } from "react";
 import { Captions, Maximize, Minimize, Pause, Play, Radio as RadioIcon, Volume2, VolumeX } from "lucide-react";
 import { IconButton } from "@/components/ui/IconButton";
-import { Menu } from "@/components/ui/Menu";
+import { FrameMenu } from "@/components/player/FrameMenu";
 import { Radio } from "@/components/ui/Radio";
 import { formatClock } from "@/lib/format";
 import type { SubtitleTrack } from "@/types";
@@ -10,7 +10,7 @@ import type { SubtitleTrack } from "@/types";
 
 export function PlayPauseButton({ playing, onToggle }: { playing: boolean; onToggle: () => void }) {
   return (
-    <IconButton label={playing ? "Pause (k)" : "Play (k)"} size="lg" onClick={onToggle}>
+    <IconButton label={playing ? "Pause (k)" : "Play (k)"} tooltip={false} size="lg" onClick={onToggle}>
       {playing ? <Pause className="h-6 w-6 fill-current" aria-hidden /> : <Play className="h-6 w-6 fill-current" aria-hidden />}
     </IconButton>
   );
@@ -18,7 +18,7 @@ export function PlayPauseButton({ playing, onToggle }: { playing: boolean; onTog
 
 export function FullscreenButton({ fullscreen, onToggle }: { fullscreen: boolean; onToggle: () => void }) {
   return (
-    <IconButton label={fullscreen ? "Exit full screen (f)" : "Full screen (f)"} size="lg" onClick={onToggle}>
+    <IconButton label={fullscreen ? "Exit full screen (f)" : "Full screen (f)"} tooltip={false} size="lg" onClick={onToggle}>
       {fullscreen ? <Minimize className="h-5 w-5" aria-hidden /> : <Maximize className="h-5 w-5" aria-hidden />}
     </IconButton>
   );
@@ -38,7 +38,7 @@ export function VolumeControl({
 }) {
   return (
     <>
-      <IconButton label={quiet ? "Unmute (m)" : "Mute (m)"} size="lg" onClick={onToggleMute}>
+      <IconButton label={quiet ? "Unmute (m)" : "Mute (m)"} tooltip={false} size="lg" onClick={onToggleMute}>
         {quiet || volume === 0 ? <VolumeX className="h-5 w-5" aria-hidden /> : <Volume2 className="h-5 w-5" aria-hidden />}
       </IconButton>
       <input
@@ -156,13 +156,13 @@ export function SubtitleMenu({
 }) {
   if (tracks.length === 0) return null;
   return (
-    <Menu label="Subtitles" placement="above" icon={<Captions className="h-5 w-5" aria-hidden />}>
+    <FrameMenu label="Subtitles" placement="above" icon={<Captions className="h-5 w-5" aria-hidden />}>
       <div role="radiogroup" aria-label="Subtitles" className="max-h-72 space-y-2 overflow-y-auto">
         <Radio name={name} checked={offChecked} onChange={onOff} label="Off" />
         {tracks.map((track) => (
           <Radio key={track.id} name={name} checked={checked(track)} onChange={() => onPick(track)} label={label(track)} />
         ))}
       </div>
-    </Menu>
+    </FrameMenu>
   );
 }

@@ -856,6 +856,51 @@ class AnalysisRun
     sig { void }
     def finished_at_will_change!; end
 
+    sig { returns(T.nilable(::Integer)) }
+    def held_ms; end
+
+    sig { params(value: T.nilable(::Integer)).returns(T.nilable(::Integer)) }
+    def held_ms=(value); end
+
+    sig { returns(T::Boolean) }
+    def held_ms?; end
+
+    sig { returns(T.nilable(::Integer)) }
+    def held_ms_before_last_save; end
+
+    sig { returns(T.untyped) }
+    def held_ms_before_type_cast; end
+
+    sig { returns(T::Boolean) }
+    def held_ms_came_from_user?; end
+
+    sig { returns(T.nilable([T.nilable(::Integer), T.nilable(::Integer)])) }
+    def held_ms_change; end
+
+    sig { returns(T.nilable([T.nilable(::Integer), T.nilable(::Integer)])) }
+    def held_ms_change_to_be_saved; end
+
+    sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
+    def held_ms_changed?(from: T.unsafe(nil), to: T.unsafe(nil)); end
+
+    sig { returns(T.nilable(::Integer)) }
+    def held_ms_in_database; end
+
+    sig { returns(T.nilable([T.nilable(::Integer), T.nilable(::Integer)])) }
+    def held_ms_previous_change; end
+
+    sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
+    def held_ms_previously_changed?(from: T.unsafe(nil), to: T.unsafe(nil)); end
+
+    sig { returns(T.nilable(::Integer)) }
+    def held_ms_previously_was; end
+
+    sig { returns(T.nilable(::Integer)) }
+    def held_ms_was; end
+
+    sig { void }
+    def held_ms_will_change!; end
+
     sig { returns(::String) }
     def id; end
 
@@ -1052,6 +1097,9 @@ class AnalysisRun
     def restore_finished_at!; end
 
     sig { void }
+    def restore_held_ms!; end
+
+    sig { void }
     def restore_id!; end
 
     sig { void }
@@ -1107,6 +1155,12 @@ class AnalysisRun
 
     sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
     def saved_change_to_finished_at?(from: T.unsafe(nil), to: T.unsafe(nil)); end
+
+    sig { returns(T.nilable([T.nilable(::Integer), T.nilable(::Integer)])) }
+    def saved_change_to_held_ms; end
+
+    sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
+    def saved_change_to_held_ms?(from: T.unsafe(nil), to: T.unsafe(nil)); end
 
     sig { returns(T.nilable([::String, ::String])) }
     def saved_change_to_id; end
@@ -1401,6 +1455,9 @@ class AnalysisRun
 
     sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
     def will_save_change_to_finished_at?(from: T.unsafe(nil), to: T.unsafe(nil)); end
+
+    sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
+    def will_save_change_to_held_ms?(from: T.unsafe(nil), to: T.unsafe(nil)); end
 
     sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
     def will_save_change_to_id?(from: T.unsafe(nil), to: T.unsafe(nil)); end

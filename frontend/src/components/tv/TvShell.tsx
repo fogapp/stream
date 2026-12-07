@@ -10,11 +10,16 @@ import { useSpatialNav } from "@/hooks/useSpatialNav";
 import { useCatalogVersion } from "@/hooks/useCatalogVersion";
 import { ProfileAvatar } from "@/components/profiles/ProfileAvatar";
 import { BrandMark } from "@/components/layout/BrandMark";
+import { Hint } from "@/fog-ui/fog/hint";
+
+/** Hints read from across the room. */
+const TV_HINT = "px-3 py-1.5 text-lg";
 
 /**
  * The 10-foot layout (PROPOSAL §7.4): dark, large, one thing focused at a
  * time, driven by a remote's arrows, OK and Back.
  */
+
 export function TvShell({ children, ready = true }: { children: ReactNode; ready?: boolean }) {
   const root = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
@@ -63,14 +68,18 @@ export function TvShell({ children, ready = true }: { children: ReactNode; ready
               {library.name}
             </Link>
           ))}
-          <Link to="/tv/search" data-tv aria-label="Search" className="rounded-[var(--radius-control)] p-2 text-muted focus:text-foreground">
-            <Search className="h-7 w-7" aria-hidden />
-          </Link>
+          <Hint text="Search" side="bottom" className={TV_HINT}>
+            <Link to="/tv/search" data-tv aria-label="Search" className="rounded-[var(--radius-control)] p-2 text-muted focus:text-foreground">
+              <Search className="h-7 w-7" aria-hidden />
+            </Link>
+          </Hint>
         </nav>
         <div className="flex items-center gap-4">
-          <Link to="/" data-tv title="Leave the TV layout" aria-label="Leave the TV layout" className="rounded-[var(--radius-control)] p-2 text-muted">
-            <Monitor className="h-7 w-7" aria-hidden />
-          </Link>
+          <Hint text="Leave the TV layout" side="bottom" className={TV_HINT}>
+            <Link to="/" data-tv aria-label="Leave the TV layout" className="rounded-[var(--radius-control)] p-2 text-muted">
+              <Monitor className="h-7 w-7" aria-hidden />
+            </Link>
+          </Hint>
           {profile ? (
             <button type="button" data-tv onClick={switchProfile} className="flex items-center gap-3 rounded-[var(--radius-card)] p-1 pr-3 text-lg">
               <ProfileAvatar profile={profile} size="md" />

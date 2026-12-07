@@ -85,6 +85,10 @@ RSpec.describe Playback::Variants do
     expect(entries).to eq(%w[v0/index.m3u8 v1/index.m3u8 v2/index.m3u8])
     expect(master).to include("RESOLUTION=1920x1080", "RESOLUTION=1280x720", "RESOLUTION=854x480", 'CODECS="avc1.640028,mp4a.40.2"')
     expect(described_class.for(stream).map(&:height)).to eq([ nil, 720, 480 ])
+    expect(master).not_to include("#EXT-X-START")
+
+    stream.update!(start_position_seconds: 90)
+    expect(Playback::Segments.master(stream)).to include("#EXT-X-START:TIME-OFFSET=90.000,PRECISE=YES")
   end
 
   it "converts a smaller version only when asked, with segments that line up with the original's" do
@@ -96,7 +100,7 @@ RSpec.describe Playback::Variants do
     File.binwrite(File.join(@cache, "orig-init.mp4"), File.binread(original.init))
     expect(Dir.exist?(Playback::Cache.directory(stream.id, 2))).to be(false)
 
-    segments = original.plan.segments.each_index.to_a
+    segments = Playback::SegmentPlan.for(stream).segments.each_index.to_a
     joined = File.join(@cache, "small.mp4")
     File.open(joined, "wb") do |out|
       out.write(File.binread(smaller.init))
@@ -111,7 +115,7 @@ RSpec.describe Playback::Variants do
       path = smaller.segment(index)
       with_init = File.join(@cache, "check-#{index}.mp4")
       File.binwrite(with_init, File.binread(Playback::Cache.init(stream.id, 2)) + File.binread(path))
-      expect(first_pts(with_init)).to be_within(0.05).of(original.plan.segments[index].start_ms / 1000.0), "segment #{index}"
+      expect(first_pts(with_init)).to be_within(0.05).of(Playback::SegmentPlan.for(stream).segments[index].start_ms / 1000.0), "segment #{index}"
     end
   end
 

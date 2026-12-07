@@ -5,6 +5,7 @@ import { ArrowLeft, ArrowRight, Lock, Pencil, X } from "lucide-react";
 import { api } from "@/api/client";
 import { interleave } from "@/lib/collectionShelf";
 import { keys } from "@/lib/queryKeys";
+import { useReorder } from "@/hooks/useReorder";
 import { librariesQuery } from "@/lib/queries";
 import { useAuth } from "@/hooks/useAuth";
 import { useFormMutation } from "@/hooks/useFormMutation";
@@ -48,10 +49,7 @@ function CollectionPage({ collection }: { collection: Collection }) {
       api.delete(`/collections/${collection.id}/items?item_type=${item.kind}&item_id=${item.id}`),
     onSuccess: refresh,
   });
-  const reorder = useMutation({
-    mutationFn: (ids: string[]) => api.put(`/collections/${collection.id}/order`, { ids }),
-    onSuccess: refresh,
-  });
+  const reorder = useReorder<Collection>({ queryKey: keys.collections.detail(collection.id), save: (ids) => api.put(`/collections/${collection.id}/order`, { ids }), refresh });
   const destroy = useMutation({
     mutationFn: () => api.delete(`/collections/${collection.id}`),
     onSuccess: () => {
@@ -64,13 +62,7 @@ function CollectionPage({ collection }: { collection: Collection }) {
   // A TMDB series in release order, what nobody has faded in its place.
   const shelf = interleave(collection.items, collection.missing);
   const total = collection.item_count + collection.missing.length;
-  const move = (index: number, by: -1 | 1) => {
-    const ids = collection.items.map((item) => item.id);
-    const [moved] = ids.splice(index, 1);
-    if (!moved) return;
-    ids.splice(index + by, 0, moved);
-    reorder.mutate(ids);
-  };
+  const move = (index: number, by: -1 | 1) => reorder.move(collection.items, index, by);
 
   return (
     <div className="pb-10">
@@ -120,11 +112,12 @@ function CollectionPage({ collection }: { collection: Collection }) {
                 {admin && manual ? (
                   <div className="absolute inset-x-1.5 top-1.5 flex justify-between opacity-0 transition focus-within:opacity-100 group-hover/item:opacity-100">
                     <div className="flex gap-1">
-                      <IconButton label={`Move ${item.title} earlier`} disabled={index === 0} onClick={() => move(index, -1)} className="rounded-full bg-background/80">
+                      <IconButton label={`Move ${item.title} earlier`} tooltip="Move earlier" disabled={index === 0} onClick={() => move(index, -1)} className="rounded-full bg-background/80">
                         <ArrowLeft className="h-3.5 w-3.5" aria-hidden />
                       </IconButton>
                       <IconButton
                         label={`Move ${item.title} later`}
+                        tooltip="Move later"
                         disabled={index === collection.items.length - 1}
                         onClick={() => move(index, 1)}
                         className="rounded-full bg-background/80"
@@ -132,7 +125,7 @@ function CollectionPage({ collection }: { collection: Collection }) {
                         <ArrowRight className="h-3.5 w-3.5" aria-hidden />
                       </IconButton>
                     </div>
-                    <IconButton label={`Remove ${item.title} from ${collection.title}`} onClick={() => remove.mutate(item)} className="rounded-full bg-background/80">
+                    <IconButton label={`Remove ${item.title} from ${collection.title}`} tooltip="Remove from this collection" onClick={() => remove.mutate(item)} className="rounded-full bg-background/80">
                       <X className="h-3.5 w-3.5" aria-hidden />
                     </IconButton>
                   </div>

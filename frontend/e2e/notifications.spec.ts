@@ -34,6 +34,7 @@ test("the bell opens the notifications page and marking all read clears its coun
   await expect(page.getByText("Library unreachable")).toBeVisible();
 
   await page.getByRole("button", { name: "Mark all read" }).click();
-  await expect(page.getByRole("link", { name: "Notifications, 0 unread" }).first()).toBeVisible();
+  // Nothing unread: the bell is just the bell.
+  await expect(page.getByRole("link", { name: "Notifications", exact: true }).first()).toBeVisible();
   await expect(page.getByRole("button", { name: "Mark read" })).toHaveCount(0);
 });

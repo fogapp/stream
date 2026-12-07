@@ -10,13 +10,13 @@ import { Input } from "@/components/ui/Input";
 import { Textarea } from "@/components/ui/Textarea";
 import { cn } from "@/lib/cn";
 
-export interface MetadataField {
+interface MetadataField {
   name: string;
   label: string;
   type: "text" | "textarea" | "number" | "date" | "list";
 }
 
-export const MOVIE_FIELDS: MetadataField[] = [
+const MOVIE_FIELDS: MetadataField[] = [
   { name: "title", label: "Title", type: "text" },
   { name: "original_title", label: "Original title", type: "text" },
   { name: "year", label: "Year", type: "number" },
@@ -27,7 +27,7 @@ export const MOVIE_FIELDS: MetadataField[] = [
   { name: "overview", label: "Overview", type: "textarea" },
 ];
 
-export const SHOW_FIELDS: MetadataField[] = [
+const SHOW_FIELDS: MetadataField[] = [
   { name: "title", label: "Title", type: "text" },
   { name: "original_title", label: "Original title", type: "text" },
   { name: "year", label: "Year", type: "number" },
@@ -38,11 +38,14 @@ export const SHOW_FIELDS: MetadataField[] = [
   { name: "overview", label: "Overview", type: "textarea" },
 ];
 
-export const EPISODE_FIELDS: MetadataField[] = [
+const EPISODE_FIELDS: MetadataField[] = [
   { name: "title", label: "Title", type: "text" },
   { name: "air_date", label: "Air date", type: "date" },
   { name: "overview", label: "Overview", type: "textarea" },
 ];
+
+/** What can be corrected, by kind of title. */
+const FIELDS: Record<"movie" | "show" | "episode", MetadataField[]> = { movie: MOVIE_FIELDS, show: SHOW_FIELDS, episode: EPISODE_FIELDS };
 
 function asText(value: unknown): string {
   if (Array.isArray(value)) return value.join(", ");
@@ -56,7 +59,6 @@ function asText(value: unknown): string {
 export function MetadataEditor({
   kind,
   id,
-  fields,
   values,
   locked,
   onSaved,
@@ -65,7 +67,6 @@ export function MetadataEditor({
 }: {
   kind: "movie" | "show" | "episode";
   id: string;
-  fields: MetadataField[];
   values: Record<string, unknown>;
   locked: string[];
   onSaved: () => void;
@@ -73,6 +74,7 @@ export function MetadataEditor({
   onUnlocked: () => void;
   onCancel: () => void;
 }) {
+  const fields = FIELDS[kind];
   const [draft, setDraft] = useState(() => Object.fromEntries(fields.map((field) => [field.name, asText(values[field.name])])));
   const save = useFormMutation({
     fallback: "Couldn't save these details.",
@@ -119,7 +121,7 @@ export function MetadataEditor({
               {isLocked ? (
                 <IconButton
                   label={`Unlock ${field.label.toLowerCase()} (let TMDB set it again)`}
-                  title="Edited here, so TMDB leaves it alone. Unlock to let TMDB set it again."
+                  tooltip="Edited here, so TMDB leaves it alone. Unlock to let TMDB set it again."
                   onClick={() => unlock.mutate(field.name)}
                   className="absolute right-0 top-0 h-5 w-5 text-primary"
                 >

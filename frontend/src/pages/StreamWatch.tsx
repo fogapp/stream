@@ -161,7 +161,7 @@ function StreamPlayer({
           playing={{ kind: "stream", id: streamId, title: session.title }}
           top={
             <div className="flex items-center gap-2 bg-gradient-to-b from-background/90 to-transparent px-4 pb-10 pt-4 sm:px-6">
-              <IconButton label="Back (Escape)" size="lg" onClick={onBack}>
+              <IconButton label="Back (Escape)" tooltip={false} size="lg" onClick={onBack}>
                 <ArrowLeft className="h-5 w-5" aria-hidden />
               </IconButton>
               <div className="min-w-0">

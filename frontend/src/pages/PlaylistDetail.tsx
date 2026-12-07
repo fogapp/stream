@@ -4,6 +4,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { ArrowDown, ArrowUp, Pencil, Play, X } from "lucide-react";
 import { api } from "@/api/client";
 import { keys } from "@/lib/queryKeys";
+import { useReorder } from "@/hooks/useReorder";
 import { PinToHome } from "@/components/viewing/PinToHome";
 import { useFormMutation } from "@/hooks/useFormMutation";
 import { ArtworkImage } from "@/components/viewing/ArtworkImage";
@@ -38,7 +39,7 @@ function PlaylistPage({ playlist }: { playlist: Playlist }) {
     mutationFn: (item: { kind: string; id: string }) => api.delete(`/playlists/${playlist.id}/items?item_type=${item.kind}&item_id=${item.id}`),
     onSuccess: refresh,
   });
-  const reorder = useMutation({ mutationFn: (ids: string[]) => api.put(`/playlists/${playlist.id}/order`, { ids }), onSuccess: refresh });
+  const reorder = useReorder<Playlist>({ queryKey: keys.playlists.detail(playlist.id), save: (ids) => api.put(`/playlists/${playlist.id}/order`, { ids }), refresh });
   const destroy = useMutation({
     mutationFn: () => api.delete(`/playlists/${playlist.id}`),
     onSuccess: () => {
@@ -46,13 +47,7 @@ function PlaylistPage({ playlist }: { playlist: Playlist }) {
       navigate("/playlists");
     },
   });
-  const move = (index: number, by: -1 | 1) => {
-    const ids = playlist.items.map((item) => item.id);
-    const [moved] = ids.splice(index, 1);
-    if (!moved) return;
-    ids.splice(index + by, 0, moved);
-    reorder.mutate(ids);
-  };
+  const move = (index: number, by: -1 | 1) => reorder.move(playlist.items, index, by);
   const play = (item: MovieCard | EpisodeCard | VideoCard) => navigate(`/watch/${item.kind}/${item.id}?playlist=${playlist.id}`);
 
   return (
@@ -115,13 +110,13 @@ function PlaylistPage({ playlist }: { playlist: Playlist }) {
                   {detail ? <p className="truncate text-xs text-muted">{detail}</p> : null}
                 </div>
                 <div className="flex shrink-0 gap-1">
-                  <IconButton label={`Move ${heading} up`} disabled={index === 0} onClick={() => move(index, -1)}>
+                  <IconButton label={`Move ${heading} up`} tooltip="Move up" disabled={index === 0} onClick={() => move(index, -1)}>
                     <ArrowUp className="h-4 w-4" aria-hidden />
                   </IconButton>
-                  <IconButton label={`Move ${heading} down`} disabled={index === playlist.items.length - 1} onClick={() => move(index, 1)}>
+                  <IconButton label={`Move ${heading} down`} tooltip="Move down" disabled={index === playlist.items.length - 1} onClick={() => move(index, 1)}>
                     <ArrowDown className="h-4 w-4" aria-hidden />
                   </IconButton>
-                  <IconButton label={`Remove ${heading}`} onClick={() => remove.mutate(item)}>
+                  <IconButton label={`Remove ${heading}`} tooltip="Remove from this playlist" onClick={() => remove.mutate(item)}>
                     <X className="h-4 w-4" aria-hidden />
                   </IconButton>
                 </div>

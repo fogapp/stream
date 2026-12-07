@@ -66,9 +66,12 @@ module Playback
 
       running = @running.call
       forget_long_over(root, running)
-      sizes = root.children.select(&:directory?).map { |dir| [ dir, size_of(dir) ] }
-      total = sizes.sum(&:last)
-      sizes.sort_by { |dir, _| dir.mtime }.each do |dir, size|
+      sessions = root.children.filter_map do |dir|
+        found = stat(dir)
+        [ dir, found.mtime, size_of(dir) ] if found&.directory?
+      end
+      total = sessions.sum { |_, _, size| size }
+      sessions.sort_by { |_, mtime, _| mtime }.each do |dir, _, size|
         break if total <= CACHE_BUDGET
         next if running.include?(dir.basename.to_s)
 
@@ -77,7 +80,7 @@ module Playback
       end
       return if total <= CACHE_BUDGET
 
-      trim_running(sizes.map(&:first).select { |dir| running.include?(dir.basename.to_s) }, total)
+      trim_running(sessions.map(&:first).select { |dir| running.include?(dir.basename.to_s) }, total)
     end
 
     sig { params(root: Pathname, running: T::Set[String]).void }
@@ -87,7 +90,8 @@ module Playback
         .where(state: PlaybackSession::State::Active.serialize).where(last_seen_at: KEEP.ago..).pluck(:id).to_set
       directories.each do |dir|
         next if live.include?(dir.basename.to_s) || running.include?(dir.basename.to_s)
-        next if dir.mtime > KEEP.ago
+        mtime = stat(dir)&.mtime
+        next if mtime.nil? || mtime > KEEP.ago
 
         FileUtils.rm_rf(dir)
       end
@@ -100,18 +104,20 @@ module Playback
     sig { params(directories: T::Array[Pathname], total: Integer).void }
     def trim_running(directories, total)
       asked = @asked.call
-      made = directories.flat_map { |dir| dir.glob("**/{gop,seg}-*.m4s") }.reject { |path| spared?(path, asked) }
-      made.sort_by(&:mtime).each do |path|
+      made = directories.flat_map { |dir| dir.glob("**/{gop,seg}-*.m4s") }
+        .filter_map { |path| (found = stat(path)) && [ path, found ] }
+        .reject { |path, found| spared?(path, found.mtime, asked) }
+      made.sort_by { |_, found| found.mtime }.each do |path, found|
         break if total <= CACHE_BUDGET
 
-        total -= path.size
+        total -= found.size
         FileUtils.rm_f(path)
       end
     end
 
-    sig { params(path: Pathname, asked: T::Hash[String, Integer]).returns(T::Boolean) }
-    def spared?(path, asked)
-      return true if path.dirname.basename.to_s.start_with?("run-") || path.mtime > KEEP.ago
+    sig { params(path: Pathname, mtime: Time, asked: T::Hash[String, Integer]).returns(T::Boolean) }
+    def spared?(path, mtime, asked)
+      return true if path.dirname.basename.to_s.start_with?("run-") || mtime > KEEP.ago
 
       gop = path.basename.to_s[/\Agop-(\d+)/, 1]
       wanted = asked[path.dirname.to_s]
@@ -120,7 +126,20 @@ module Playback
 
     sig { params(directory: Pathname).returns(Integer) }
     def size_of(directory)
-      directory.glob("**/*").sum { |path| path.file? ? path.size : 0 }
+      directory.glob("**/*").sum do |path|
+        found = stat(path)
+        found&.file? ? found.size : 0
+      end
+    end
+
+    # What's on disk at a path, or nil once it's gone: the cache isn't only
+    # the sweep's. A trial play (Playback::Trial) clears its own directory
+    # when it's done, and in a blue-green overlap two transcoders sweep it.
+    sig { params(path: Pathname).returns(T.nilable(File::Stat)) }
+    def stat(path)
+      path.stat
+    rescue Errno::ENOENT, Errno::ENOTDIR
+      nil
     end
 
     sig { returns(T::Boolean) }

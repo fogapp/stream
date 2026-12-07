@@ -17,6 +17,10 @@ module Playback
     # only when it's enough to call the share fast.
     sig { params(run: Supervisor::Run, finished: T::Boolean).void }
     def self.call(run, finished: false)
+      # A conversion goes at its encoder's speed, not its share's: measured,
+      # it called every share slow, and cut every conversion's burst to suit.
+      return if run.video
+
       root = run.pace.root
       bitrate = run.pace.bitrate
       plan = run.plan

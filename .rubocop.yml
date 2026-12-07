@@ -41,6 +41,14 @@ Stream/NoRawNetHttp:
     # The one sanctioned Net::HTTP call site: the shared client itself.
     - "app/services/upstream_http_client.rb"
 
+Stream/NoRenameInMigration:
+  Include:
+    - "db/migrate/**/*.rb"
+  Exclude:
+    # Run before the cop, on every instance already; nothing is left to break.
+    - "db/migrate/20260926000008_create_playback_engine.rb"
+    - "db/migrate/20261114120000_rename_fog_pool_to_pool_on_transcode_nodes.rb"
+
 Stream/NoUnreviewedPrivateEgress:
   Include:
     - "app/**/*.rb"

@@ -57,6 +57,8 @@ module Api
           playback_session.update!(standby: false, started_at: Time.current, last_seen_at: Time.current, joined_at_seconds: position)
           PlaybackEvent.create!(playback_session: playback_session, kind: PlaybackEvent::Kind::Start.serialize, position_seconds: position,
             created_at: Time.current)
+          # Its run was paced for a channel nobody watched; now someone does.
+          Playback::Signal.watching(playback_session.id) if playback_session.method_enum.streamed?
         end
         head :no_content
       end
@@ -114,8 +116,10 @@ module Api
         decision = lower.decision
         return render_errors(busy_message, status: :conflict) if decision.nil?
 
-        # An upgrade that failed goes back to where it came from, and stays.
-        transient = Playback::Fallback.passing?(failed, failure) && !failed.stored_decision.upgrade?
+        # An upgrade that failed goes back to where it came from, and stays;
+        # so does a picture made smaller because this machine couldn't keep up.
+        transient = Playback::Fallback.passing?(failed, failure) && !failed.stored_decision.upgrade? &&
+          !Playback::Fallback.too_slow?(failed, failure)
         carry_on(failed, file, decision, lower.node, position,
           "fallback" => { "from" => failed.method, "failure" => failure.serialize, "transient" => transient })
       end
@@ -165,7 +169,7 @@ module Api
         start_at = airing ? start_of(airing) : start_position(playable)
         session = Playback::Start.file(decision, position: start_at, live: (!airing.nil?).to_s, attributes: new_session(playable, device, airing).merge(
           joined_at_seconds: airing ? start_at : nil, media_file: file, transcode_node: placed.node,
-          playlist: Playlist.find_by(profile: current_profile!, id: params[:playlist_id].to_s.presence), adaptive: adaptive?,
+          playlist: playlist_asked, adaptive: adaptive?,
           segment_target_ms: Playback::SegmentPlan::TARGET_MS, client_class: client_class, start_position_seconds: start_at
         ))
         json = T.let(ActiveSupport::Notifications.instrument("serialize.stream") { session_json(session, start_at) },
@@ -232,6 +236,14 @@ module Api
       def new_session(playable, device, airing)
         { airing: airing, standby: standby?, profile: current_profile!, user: current_user!, playable: playable, device: device,
           device_name: device&.name || Device.name_from(request.user_agent.to_s) }
+      end
+
+      # The profile's playlist this play goes through, if it named one (no
+      # query when it didn't).
+      sig { returns(T.nilable(Playlist)) }
+      def playlist_asked
+        id = params[:playlist_id].to_s.presence
+        Playlist.find_by(profile: current_profile!, id: id) if id
       end
 
       # What this press of Play can take and asks for.

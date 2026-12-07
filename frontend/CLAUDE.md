@@ -67,11 +67,12 @@ npm test -- --run
 ## Small screens
 
 Stream is used from a phone (browsing, casting a glance at what's new,
-fixing a match). The sidebar folds into a drawer below `lg`; page padding is
+fixing a match). The sidebar (fog-ui's, to its SIDEBAR.md) is a sheet below `md`, opened
+from the bar across the top; page padding is
 `px-4 sm:px-6 lg:px-8`; `Tabs` and `Segmented` scroll sideways rather than
 wrap. A table whose row is a record gets a card layout below `md`/`lg`:
-`DataTable`'s `card` + `cardBelow`, or
-`useMediaQuery(BREAKPOINTS.*)` by hand where the rows aren't a `DataTable`
-— a fluid `DataTable` drops columns from the array the same way,
-since `display: none` can't give a `table-fixed` column's width back. Check
+fog-ui's `DataTable` (`@/fog-ui/fog/data-table`) with `card` + `cardBelow`
+(a width of the table's own box, not the window's; a column drops out the
+same way with `hideBelow`), or `useMediaQuery(BREAKPOINTS.*)` by hand where
+the rows aren't a `DataTable`. Check
 a page at 390px before shipping it: nothing may scroll sideways.

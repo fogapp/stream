@@ -25,7 +25,8 @@ export interface User {
   household_id: string;
   /** From a paired household, signed in by their own fog. */
   visitor: boolean;
-  created_at: string;
+  /** fog's address for their picture (signin-contract › Profile); null draws initials. */
+  avatar_url: string | null;
 }
 
 export interface WebauthnCredential {
@@ -223,4 +224,9 @@ export interface Page<T> {
   total_capped: boolean;
   page: number;
   per: number;
+}
+
+/** What in Settings wants a look: the dot on the sidebar's cog (`SettingsAttentionSerializer`). */
+export interface SettingsAttention {
+  items: { section: string; reason: string }[];
 }

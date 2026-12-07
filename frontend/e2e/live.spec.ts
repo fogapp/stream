@@ -73,7 +73,7 @@ test("the guide moves like a TV guide, and a later program offers a reminder", a
   await expect(later).not.toHaveAccessibleName(/on now$/);
   await page.keyboard.press("Enter");
   const sheet = page.getByRole("dialog");
-  await expect(sheet.getByRole("button", { name: "Watch now from the start" })).toBeVisible();
+  await expect(sheet.getByRole("link", { name: "Watch now from the start" })).toBeVisible();
   await sheet.getByRole("button", { name: "Remind me" }).click();
   await expect(sheet.getByRole("button", { name: "Don't remind me" })).toBeVisible();
   await page.keyboard.press("Escape");

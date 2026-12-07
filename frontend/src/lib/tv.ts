@@ -20,3 +20,6 @@ export function fromTv(): boolean {
     return false;
   }
 }
+
+/** How many cards a TV grid brings at once: more come as focus nears the end. */
+export const TV_PAGE = 100;

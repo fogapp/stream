@@ -153,6 +153,7 @@ export function LayerList({
                     {movable ? (
                       <IconButton
                         label={`Reorder ${block.name || title}: drag, or the up and down arrows`}
+                        tooltip="Drag to reorder, or use the up and down arrows"
                         size="sm"
                         className="shrink-0 cursor-grab touch-none rounded-none hover:bg-transparent active:cursor-grabbing"
                         onPointerDown={(event) =>

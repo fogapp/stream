@@ -1,8 +1,8 @@
-import { Link } from "react-router-dom";
 import { Bell, BellOff, Info, PictureInPicture2, Play, Radio } from "lucide-react";
 import { AiringDetails } from "@/components/live/AiringDetails";
-import { Button } from "@/components/ui/Button";
+import { Button, RouteButton } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
+import { airingTitlePath } from "@/lib/live";
 import type { Airing, Station } from "@/types";
 
 /**
@@ -15,7 +15,6 @@ export function AiringSheet({
   station,
   timeZone,
   now,
-  admin,
   onTune,
   onPip,
   onRemind,
@@ -25,7 +24,6 @@ export function AiringSheet({
   station: Station;
   timeZone: string;
   now: number;
-  admin: boolean;
   onTune: () => void;
   /** While something else plays: the channel in the inset over it (picture in picture). */
   onPip?: () => void;
@@ -38,19 +36,12 @@ export function AiringSheet({
   const always = Boolean(station.live_stream_id);
   const onNow = always || (Date.parse(airing.starts_at) <= now && Date.parse(airing.ends_at) > now);
   const upcoming = !always && Date.parse(airing.starts_at) > now;
-  const titlePath =
-    airing.kind === "movie"
-      ? `/movie/${airing.playable_id}`
-      : airing.show_id
-        ? `/show/${airing.show_id}`
-        : airing.channel_id
-          ? `/channel/${airing.channel_id}`
-          : null;
+  const titlePath = airingTitlePath(airing);
   const titleLabel = airing.kind === "movie" ? "About the film" : airing.kind === "video" ? "About the channel" : "About the show";
   return (
     <Dialog label={`${airing.title}${airing.subtitle ? `, ${airing.subtitle}` : ""}`} onClose={onClose} className="max-w-xl">
       <div className="space-y-5 pt-6">
-        <AiringDetails airing={airing} station={station} timeZone={timeZone} showReason={admin} />
+        <AiringDetails airing={airing} station={station} timeZone={timeZone} />
         <div className="flex flex-wrap gap-2">
           {onNow ? (
             <Button data-tv onClick={onTune}>
@@ -71,20 +62,16 @@ export function AiringSheet({
             </Button>
           ) : null}
           {stream && !onNow ? null : (
-            <Link to={stream ? `/stream/${airing.playable_id}` : `/watch/${airing.kind}/${airing.playable_id}?from=start`}>
-              <Button data-tv variant="secondary">
-                <Play className="h-4 w-4" aria-hidden />
-                {stream ? "Watch on its own" : "Watch now from the start"}
-              </Button>
-            </Link>
+            <RouteButton data-tv to={stream ? `/stream/${airing.playable_id}` : `/watch/${airing.kind}/${airing.playable_id}?from=start`} variant="secondary">
+              <Play className="h-4 w-4" aria-hidden />
+              {stream ? "Watch on its own" : "Watch now from the start"}
+            </RouteButton>
           )}
           {titlePath ? (
-            <Link to={titlePath}>
-              <Button variant="ghost">
-                <Info className="h-4 w-4" aria-hidden />
-                {titleLabel}
-              </Button>
-            </Link>
+            <RouteButton to={titlePath} variant="ghost">
+              <Info className="h-4 w-4" aria-hidden />
+              {titleLabel}
+            </RouteButton>
           ) : null}
         </div>
       </div>

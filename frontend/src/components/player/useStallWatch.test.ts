@@ -37,4 +37,31 @@ describe("useStallWatch", () => {
     expect(note).not.toHaveBeenCalled();
     expect(fallBack).not.toHaveBeenCalled();
   });
+
+  it("gives up on a seek that never lands, paused or not", () => {
+    const fallBack = vi.fn();
+    const { result } = renderHook(() => useStallWatch(vi.fn(), fallBack));
+    const element = { ...playing(), paused: true, seeking: true } as HTMLVideoElement;
+    act(() => result.current.onSeeking(element));
+    act(() => result.current.onWaiting(element));
+    vi.advanceTimersByTime(29_000);
+    expect(fallBack).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1_000);
+    expect(fallBack).toHaveBeenCalledWith({ failureClass: "stalled", cause: "a seek waited 30 s for the stream" });
+  });
+
+  it("lets a seek that lands go, and counts a scrub's last seek from its start", () => {
+    const fallBack = vi.fn();
+    const { result } = renderHook(() => useStallWatch(vi.fn(), fallBack));
+    const element = { ...playing(), seeking: true } as HTMLVideoElement;
+    act(() => result.current.onSeeking(element));
+    vi.advanceTimersByTime(20_000);
+    // Another seek while the first is still under way: a fresh 30 s.
+    act(() => result.current.onSeeking(element));
+    vi.advanceTimersByTime(20_000);
+    expect(fallBack).not.toHaveBeenCalled();
+    act(() => result.current.onSeeked());
+    vi.advanceTimersByTime(30_000);
+    expect(fallBack).not.toHaveBeenCalled();
+  });
 });

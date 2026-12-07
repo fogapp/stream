@@ -37,6 +37,9 @@ module Playback
     # its first output it gets longer: opening a cold file over the share.
     STALL_AFTER = 10.0
     FIRST_OUTPUT_WITHIN = 25.0
+    # How often, between ticks, the runs here are looked at for an exit or
+    # a stall (check_local).
+    CHECK_EVERY = 1.0
     # A run that failed is started again once; a second failure this soon
     # after is the session's (transcode_error), not a hiccup.
     RETRY_WINDOW = 120.0
@@ -66,6 +69,23 @@ module Playback
       const :held_since, T.nilable(Float), default: nil
     end
 
+    # A live session, the version of it asked for, and its segment plan:
+    # what a run is started from (prepare).
+    class Prepared < T::Struct
+      const :session, PlaybackSession
+      const :version, Variants::Variant
+      const :plan, SegmentPlan
+    end
+
+    # What a tick needs of each running session, in one read.
+    class Seen < T::Struct
+      # Ended, or gone quiet (and not tuned ahead): its runs are stopped.
+      const :quiet, T::Boolean
+      const :standby, T::Boolean
+      const :position_seconds, Float
+      const :start_position_seconds, T.nilable(Float)
+    end
+
     # A channel tuned ahead waits while a run someone is watching is still
     # cold on the same slow share — until it has made this many GOPs, or
     # for at most HOLD_AT_MOST (docs/APPLETV_STALLS.md › R1).
@@ -93,6 +113,12 @@ module Playback
       @publishing = T.let(RunPublishing.new, RunPublishing)
       # When each run key last failed (monotonic): one restart, then the error.
       @failed_at = T.let({}, T::Hash[String, Float])
+      @checked_at = T.let(nil, T.nilable(Float))
+      # The loop answering web's requests and the housekeeping thread
+      # (bin/transcoder) share the runs: one at a time. Housekeeping takes
+      # it a step at a time, and reads the database outside it, so a seek
+      # waits behind one step of a tick at most, never a whole one.
+      @lock = T.let(Monitor.new, Monitor)
     end
 
     sig { returns(T::Hash[String, Run]) }
@@ -101,46 +127,12 @@ module Playback
     # Make sure something is producing this GOP of this session (or of one
     # of its smaller versions). A resend for somewhere the session has since
     # stopped asking for is ignored. A restart that has to happen waits
-    # @debounce for a later request to replace it.
+    # @debounce for a later request to replace it; a first start doesn't.
     sig { params(session_id: String, gop: Integer, variant: Integer, resent: T::Boolean).void }
     def request(session_id, gop, variant = 0, resent: false)
       return if Cache.gop_ready?(session_id, gop, variant)
 
-      run_key = key(session_id, variant)
-      now = monotonic
-      wanted = @wanted[run_key]
-      return if resent && wanted && wanted.gop != gop && now - wanted.at < SUPERSEDED_FOR
-
-      unless resent
-        @wanted[run_key] = Wanted.new(gop: gop, at: now)
-        @asked = @asked.merge(Cache.directory(session_id, variant).to_s => gop).freeze
-      end
-      session = PlaybackSession.unscoped.find_by(id: session_id)
-      return if session.nil? || !session.active? || !session.method_enum.streamed?
-      # Given up on (fail_run): its error stands, and the player falls back
-      # a rung (Playback::Fallback) rather than this trying a third time.
-      failed = @failed_at[run_key]
-      return if failed && now - failed < RETRY_WINDOW && session.transcode_error && !@runs.key?(run_key)
-
-      version = Variants.find(session, variant)
-      return if version.nil?
-
-      plan = SegmentPlan.for(session)
-      gop = gop.clamp(0, plan.gop_count - 1)
-      run = @runs[run_key]
-      # Asked for anything: going again, and paused later if still far ahead.
-      resume(run) if run&.paused
-      if run && run.handle.alive? && run.reaches?(gop, plan)
-        # Answered by the run already going: nothing to restart.
-        @pending.delete(run_key)
-        return
-      end
-
-      if @debounce.positive?
-        @pending[run_key] = Pending.new(session_id: session_id, variant: variant, gop: gop, due: now + @debounce)
-      elsif !hold_for_share(session, variant, gop)
-        start(session, plan, gop, version)
-      end
+      @lock.synchronize { request_held(session_id, gop, variant, resent: resent) }
     end
 
     # A channel tuned ahead (standby), from a slow share on which a run
@@ -174,23 +166,7 @@ module Playback
     # Restarts whose moment has come: each for the last place asked. And
     # runs the publishing thread found fault with: stopped, and why recorded.
     sig { void }
-    def drain
-      settle_faults
-      now = monotonic
-      @pending.values.select { |pending| pending.due <= now }.each do |pending|
-        @pending.delete(key(pending.session_id, pending.variant))
-        session = PlaybackSession.unscoped.find_by(id: pending.session_id)
-        next if session.nil? || !session.active?
-
-        version = Variants.find(session, pending.variant)
-        next if version.nil?
-
-        plan = SegmentPlan.for(session)
-        next if hold_for_share(session, pending.variant, pending.gop, held_since: pending.held_since)
-
-        start(session, plan, pending.gop, version)
-      end
-    end
+    def drain = @lock.synchronize { drain_held }
 
     # Called from the publishing thread (RunPublishing).
     sig { void }
@@ -203,45 +179,191 @@ module Playback
     # Seconds until the next held restart is due, for the loop's wait.
     sig { returns(T.nilable(Float)) }
     def next_due_in
-      due = @pending.values.map(&:due).min
+      due = @lock.synchronize { @pending.values.map(&:due).min }
       due && [ due - monotonic, 0.0 ].max
     end
 
-    # Housekeeping, every few seconds: reap finished runs, stop idle ones.
-    # Clearing the cache is the sweep's, on a thread of its own
-    # (bin/transcoder), so a seek never waits behind a walk of it.
+    # Housekeeping, every few seconds, from a thread of its own
+    # (bin/transcoder): reap finished runs, stop idle ones. Each step holds
+    # the runs only for itself, and what is only a query — whether a remote
+    # run has ended, what the sessions say, ending abandoned channels — is
+    # asked without them, so a seek arriving meanwhile is answered between
+    # steps rather than after the lot. Clearing the cache is the sweep's.
     sig { void }
     def tick
-      reap
-      measure_shares
-      throttle
-      watch_output
-      stop_idle
+      @lock.synchronize { reap(local_only: true) }
+      reap_remote
+      @lock.synchronize { measure_shares }
+      seen = sessions_seen
+      @lock.synchronize do
+        promote_watched(seen)
+        throttle(seen)
+        sample_speeds(seen)
+      end
+      @lock.synchronize { watch_output }
+      @lock.synchronize { stop_idle(seen) }
       end_abandoned_standby
-      now = monotonic
-      @wanted.reject! { |_, wanted| now - wanted.at > SUPERSEDED_FOR }
-      forget_asked
+      @lock.synchronize do
+        now = monotonic
+        @wanted.reject! { |_, wanted| now - wanted.at > SUPERSEDED_FOR }
+        forget_asked
+      end
+    end
+
+    # A channel tuned ahead is now the one on screen (PlaybackSessionsController
+    # #watch): its runs started at a tuned-ahead pace — real time, a short
+    # burst — and keep it for as long as they run, so the player sat at
+    # their edge for the rest of the programme. Each starts again where it
+    # had got to, at the pace of a play; what it made stays published.
+    sig { params(session_id: String).void }
+    def watching(session_id)
+      @lock.synchronize do
+        @runs.values.select { |run| run.session_id == session_id && run.pace.standby }.each { |run| repace(run) }
+      end
     end
 
     # This machine converting video for someone watching right now.
     sig { returns(T::Boolean) }
-    def busy? = @runs.values.any? { |run| run.video && !run.handle.remote? && run.handle.alive? }
+    def busy? = @lock.synchronize { @runs.values.any? { |run| run.video && !run.handle.remote? && run.handle.alive? } }
 
     # Every run of a session, its smaller versions' too.
     sig { params(session_id: String).void }
     def stop(session_id)
-      @runs.select { |_, run| run.session_id == session_id }.each_key { |run_key| stop_run(run_key) }
+      @lock.synchronize { @runs.select { |_, run| run.session_id == session_id }.each_key { |run_key| stop_run(run_key) } }
     end
 
     sig { void }
     def stop_all
-      @runs.keys.each { |run_key| stop_run(run_key) }
+      @lock.synchronize { @runs.keys.each { |run_key| stop_run(run_key) } }
+    end
+
+    # Between ticks, as often as every CHECK_EVERY: the runs here that have
+    # exited, and those that have stopped making anything. Both cost a
+    # waitpid and a stat per run, so a crash or a hang costs the player a
+    # second rather than up to a tick.
+    sig { void }
+    def check_local
+      now = monotonic
+      return if @checked_at && now - @checked_at < CHECK_EVERY
+
+      @checked_at = now
+      @lock.synchronize do
+        reap(local_only: true)
+        watch_output(local_only: true)
+      end
     end
 
     private
 
+    sig { params(session_id: String, gop: Integer, variant: Integer, resent: T::Boolean).void }
+    def request_held(session_id, gop, variant, resent:)
+      run_key = key(session_id, variant)
+      now = monotonic
+      wanted = @wanted[run_key]
+      return if resent && wanted && wanted.gop != gop && now - wanted.at < SUPERSEDED_FOR
+
+      unless resent
+        @wanted[run_key] = Wanted.new(gop: gop, at: now)
+        @asked = @asked.merge(Cache.directory(session_id, variant).to_s => gop).freeze
+      end
+      # A run here that has died is settled now — retried, or given up on —
+      # rather than waited on until the next tick notices.
+      settle_if_exited(run_key)
+      prepared = prepare(session_id, variant)
+      return if prepared.nil? || !prepared.session.method_enum.streamed?
+
+      session = prepared.session
+      plan = prepared.plan
+      # Given up on (fail_run): its error stands, and the player falls back
+      # a rung (Playback::Fallback) rather than this trying a third time.
+      failed = @failed_at[run_key]
+      return if failed && now - failed < RETRY_WINDOW && session.transcode_error && !@runs.key?(run_key)
+
+      gop = gop.clamp(0, plan.gop_count - 1)
+      run = @runs[run_key]
+      # Asked for anything: going again, and paused later if still far ahead.
+      resume(run, why: "request") if run&.paused
+      if run && run.handle.alive? && run.reaches?(gop, plan)
+        # Answered by the run already going: nothing to restart.
+        @pending.delete(run_key)
+        return
+      end
+
+      # Debounced only when there's something to replace: a session's very
+      # first start has no run a later request could save restarting.
+      if @debounce.positive? && (run || @pending.key?(run_key))
+        @pending[run_key] = Pending.new(session_id: session_id, variant: variant, gop: gop, due: now + @debounce)
+      elsif !hold_for_share(session, variant, gop)
+        start(session, plan, gop, prepared.version)
+      end
+    end
+
+    sig { void }
+    def drain_held
+      settle_faults
+      now = monotonic
+      @pending.values.select { |pending| pending.due <= now }.each do |pending|
+        @pending.delete(key(pending.session_id, pending.variant))
+        prepared = prepare(pending.session_id, pending.variant)
+        next if prepared.nil?
+        next if hold_for_share(prepared.session, pending.variant, pending.gop, held_since: pending.held_since)
+
+        start(prepared.session, prepared.plan, pending.gop, prepared.version)
+      end
+    end
+
     sig { params(session_id: String, variant: Integer).returns(String) }
     def key(session_id, variant) = variant.zero? ? session_id : "#{session_id}:v#{variant}"
+
+    # What a run of this session (one of its versions) starts from — or
+    # nil when there's nothing to start: the session gone or over, or no
+    # such version.
+    sig { params(session_id: String, variant: Integer).returns(T.nilable(Prepared)) }
+    def prepare(session_id, variant)
+      session = PlaybackSession.unscoped.find_by(id: session_id)
+      return if session.nil? || !session.active?
+
+      version = Variants.find(session, variant)
+      return if version.nil?
+
+      Prepared.new(session: session, version: version, plan: SegmentPlan.for(session))
+    end
+
+    sig { returns(T::Hash[String, Seen]) }
+    def sessions_seen
+      ids = @lock.synchronize { @runs.values.map(&:session_id).uniq }
+      return {} if ids.empty?
+
+      quiet = Arel.sql(PlaybackSession.sanitize_sql_array([ "state = ? OR (last_seen_at < ? AND NOT standby)",
+        PlaybackSession::State::Ended.serialize, IDLE.ago ]))
+      PlaybackSession.unscoped.where(id: ids)
+        .pluck(:id, quiet, :standby, :position_seconds, :start_position_seconds)
+        .to_h do |id, idle, standby, position, start|
+          [ id, Seen.new(quiet: idle == true, standby: standby == true, position_seconds: position.to_f, start_position_seconds: start&.to_f) ]
+        end
+    end
+
+    # A switch to a channel tuned ahead whose signal was missed (the
+    # transcoder restarting as it came): caught here, a tick later.
+    sig { params(seen: T::Hash[String, Seen]).void }
+    def promote_watched(seen)
+      @runs.values.select { |run| run.pace.standby && seen[run.session_id]&.standby == false }.each { |run| repace(run) }
+    end
+
+    sig { params(run: Run).void }
+    def repace(run)
+      prepared = prepare(run.session_id, run.variant)
+      return if prepared.nil? || prepared.session.standby
+
+      session = prepared.session
+      plan = prepared.plan
+      frontier = run.advance_frontier(plan.gop_count)
+      # Made to the end already: nothing left to read faster.
+      return if frontier >= plan.gop_count
+
+      @pending.delete(key(session.id, run.variant))
+      start(session, plan, frontier, prepared.version, reason: RunTelemetry::Reason::Watched)
+    end
 
     sig { void }
     def forget_asked
@@ -292,11 +414,42 @@ module Playback
       @publishing.each_fault do |fault|
         run_key, run = @runs.find { |name, candidate| watch_key(name, candidate) == fault.key }
         next if run_key.nil? || run.nil?
+        next hand_over(run_key, run, fault) if fault.init && took_over?(run)
 
         refused(run_key, run, "#{fault.message}\n#{RunRecord.log_tail(run)}")
         stop_run(run_key)
         give_up(run.session_id, run.variant, "The stream's fragments weren't what was planned: #{fault.message}")
       end
+    end
+
+    # A run here carrying on for a remote transcoder that went away (settle,
+    # Runner::Exit#offline) whose init segment isn't the one that
+    # transcoder published: another encoder, or the same one set otherwise.
+    # Nothing it makes can be played with what the player already has, and
+    # a VOD playlist can't be told of a new one partway. Not this file's
+    # fault, nor the rung's: the session is let go with why, and the
+    # player's fallback (Playback::Fallback) starts the play again where
+    # the viewer is, on the same rung, made here from the start.
+    sig { params(run_key: String, run: Run, fault: RunPublishing::Fault).void }
+    def hand_over(run_key, run, fault)
+      RunRecord.close(run, log: @log, failure: TranscodeRun::Failure::Handover, tail: fault.message)
+      Glass.increment("transcoder.failures", tags: { failure: TranscodeRun::Failure::Handover.serialize })
+      # Not tried again here: another run would make the same init.
+      @failed_at[run_key] = monotonic
+      stop_run(run_key)
+      message = "Its transcoder went away, and this one encodes the picture differently: starting again where the viewer is"
+      @log.call("session #{run.session_id}: #{message}")
+      RunTelemetry.gave_up(run.session_id, run.variant, message)
+      PlaybackSession.unscoped.find_by(id: run.session_id)&.transcode_failed!(message, severity: Activity::Severity::Warn)
+    end
+
+    # The session's stream was being made on a remote transcoder that went
+    # away (its run Lost), so what's published came from there.
+    sig { params(run: Run).returns(T::Boolean) }
+    def took_over?(run)
+      !run.handle.remote? && run.variant.zero? &&
+        TranscodeRun.where(playback_session_id: run.session_id, failure: TranscodeRun::Failure::Lost.serialize)
+          .where.not(transcode_node_id: nil).exists?
     end
 
     # What it made can't be served, and another run of the same file would
@@ -311,9 +464,12 @@ module Playback
     sig { returns(Float) }
     def monotonic = Process.clock_gettime(Process::CLOCK_MONOTONIC).to_f
 
-    sig { params(session: PlaybackSession, plan: SegmentPlan, gop: Integer, version: Variants::Variant).void }
-    def start(session, plan, gop, version)
-      launch(session, plan, gop, version)
+    sig do
+      params(session: PlaybackSession, plan: SegmentPlan, gop: Integer, version: Variants::Variant,
+        reason: T.nilable(RunTelemetry::Reason)).void
+    end
+    def start(session, plan, gop, version, reason: nil)
+      launch(session, plan, gop, version, reason: reason)
     rescue StandardError => e
       # Never got going — its arguments, its spawn: the session says so
       # rather than every request waiting out its 20 s.
@@ -322,9 +478,14 @@ module Playback
       give_up(session.id, version.index, "ffmpeg couldn't be started: #{e.message}")
     end
 
-    sig { params(session: PlaybackSession, plan: SegmentPlan, gop: Integer, version: Variants::Variant).void }
-    def launch(session, plan, gop, version)
+    sig do
+      params(session: PlaybackSession, plan: SegmentPlan, gop: Integer, version: Variants::Variant,
+        reason: T.nilable(RunTelemetry::Reason)).void
+    end
+    def launch(session, plan, gop, version, reason: nil)
       variant = version.index
+      before = @runs[key(session.id, variant)]
+      reason ||= launch_reason(before)
       stop_run(key(session.id, variant))
       directory = Cache.directory(session.id, variant)
       FileUtils.mkdir_p(directory)
@@ -341,6 +502,7 @@ module Playback
       staging = T.let(nil, T.nilable(Pathname))
       record = T.let(nil, T.nilable(TranscodeRun))
       log_from = T.let(0, Integer)
+      encoder = node&.profile&.kind&.serialize
       pace = Pace.for(session, converting: !smaller.nil? || !session.video_copy?)
       handle =
         if node
@@ -352,6 +514,7 @@ module Playback
           staging = Cache.staging(session.id, SecureRandom.hex(4), variant)
           FileUtils.mkdir_p(staging)
           profile = profile_for(session)
+          encoder = profile.kind.serialize
           argv = FfmpegArgs.build(session, plan, start_gop: gop, directory: staging, profile: profile, variant: smaller, pace: pace)
           log = directory.join("ffmpeg.log")
           log_from = log.file? ? log.size : 0
@@ -363,11 +526,13 @@ module Playback
       # Its uploads are published as they arrive (NodeLink), from here.
       staging ||= Cache.staging(session.id, handle.run_id, variant)
       publisher = handle.remote? ? nil : Publisher.new(session_id: session.id, variant: variant, plan: plan)
-      @runs[key(session.id, variant)] = Run.new(session_id: session.id, variant: variant, handle: handle, start_gop: gop,
+      run = @runs[key(session.id, variant)] = Run.new(session_id: session.id, variant: variant, handle: handle, start_gop: gop,
         video: !smaller.nil? || session.method_enum == PlaybackSession::Method::VideoTranscode,
         frontier: gop, clock: monotonic, staging: staging, publisher: publisher,
         record_id: record&.id || handle.run_id, log_from: log_from, progressed_at: monotonic, plan: plan, pace: pace)
       publish_running
+      RunTelemetry.launched(session, run, reason: reason, encoder: encoder.to_s,
+        placement: node ? "remote" : "local", node: node&.name)
       if variant.zero?
         session.update_columns(run_start: gop, transcode_error: nil) # rubocop:disable Rails/SkipsModelValidations
       end
@@ -375,6 +540,14 @@ module Playback
       version_label = smaller ? " at #{smaller.height}p" : ""
       paced = pace.throttled && (pace.standby || pace.slow?) ? ", reading #{pace.burst.round}s then #{pace.rate}x#{pace.standby ? ' (tuned ahead)' : ' (slow share)'}" : ""
       @log.call("session #{session.id}#{version_label}: #{where} from GOP #{gop} (#{plan.gop_start_ms(gop) / 1000.0}s)#{paced}")
+    end
+
+    # Why a run is starting, from the one it replaces.
+    sig { params(before: T.nilable(Run)).returns(RunTelemetry::Reason) }
+    def launch_reason(before)
+      return RunTelemetry::Reason::Start if before.nil?
+
+      before.handle.alive? ? RunTelemetry::Reason::Seek : RunTelemetry::Reason::Restart
     end
 
     # This machine's encoder, or its CPU for a session that fell back from a
@@ -387,45 +560,80 @@ module Playback
     end
 
     # A run that exited: fine if it reached the end, a recorded error if not.
-    sig { void }
-    def reap
+    # local_only: just the runs here, whose exit costs a waitpid to learn;
+    # a remote run's is a query.
+    sig { params(local_only: T::Boolean).void }
+    def reap(local_only: false)
       @runs.dup.each do |run_key, run|
+        next if local_only && run.handle.remote?
+
         exit = Runner.poll(run.handle)
         next if exit.nil?
 
-        session_id = run.session_id
-        # The last of what it wrote, before it's forgotten.
-        @publishing.finish(watch_key(run_key, run))
-        @runs.delete(run_key)
-        publish_running
-        discard(run)
-        tail = exit.message || RunRecord.log_tail(run)
-        if exit.offline
-          RunRecord.close(run, log: @log, failure: TranscodeRun::Failure::Lost, tail: tail)
-          # The next request for a GOP starts it again here.
-          PlaybackSession.unscoped.where(id: session_id).update_all(transcode_node_id: nil) # rubocop:disable Rails/SkipsModelValidations
-          @log.call("session #{session_id}: #{exit.message}; carrying on here")
-          next
-        end
-        # Its session already says why (NodeLink).
-        next refused(run_key, run, tail) if exit.failure == TranscodeRun::Failure::Refused
+        settle(run_key, run, exit)
+      end
+    end
 
-        if exit.success?
-          # Done before it could be measured: it read at the share's speed
-          # all the way, if its whole film was inside the burst.
-          ShareMeasure.call(run, finished: true) unless run.measured
-          RunRecord.close(run, log: @log, failure: nil, status: 0, tail: tail)
-        elsif exit.signal
-          # Nothing here sends a signal to a run it still lists: it crashed.
-          fail_run(run_key, run, TranscodeRun::Failure::Crashed, "ffmpeg was killed by SIG#{::Signal.signame(T.must(exit.signal))}",
-            signal: exit.signal, tail: tail)
-        elsif exit.status
-          fail_run(run_key, run, TranscodeRun::Failure::Exited, "ffmpeg exited #{exit.status}", status: exit.status, tail: tail)
-        elsif exit.failure
-          fail_run(run_key, run, T.must(exit.failure), remote_failure(T.must(exit.failure), exit.message), tail: tail)
-        else
-          RunRecord.close(run, log: @log, failure: nil, tail: tail)
-        end
+    # A remote run's end is a query: asked holding nothing, and settled
+    # holding the runs — if it's still the run that was asked about.
+    sig { void }
+    def reap_remote
+      remote = @lock.synchronize { @runs.select { |_, run| run.handle.remote? } }
+      ended = T.let({}, T::Hash[String, [ Run, Runner::Exit ]])
+      remote.each do |run_key, run|
+        exit = Runner.poll(run.handle)
+        ended[run_key] = [ run, exit ] if exit
+      end
+      return if ended.empty?
+
+      @lock.synchronize do
+        ended.each { |run_key, (run, exit)| settle(run_key, run, exit) if @runs[run_key].equal?(run) }
+      end
+    end
+
+    sig { params(run_key: String).void }
+    def settle_if_exited(run_key)
+      run = @runs[run_key]
+      return if run.nil? || run.handle.remote?
+
+      exit = Runner.poll(run.handle)
+      settle(run_key, run, exit) if exit
+    end
+
+    sig { params(run_key: String, run: Run, exit: Runner::Exit).void }
+    def settle(run_key, run, exit)
+      session_id = run.session_id
+      # The last of what it wrote, before it's forgotten.
+      @publishing.finish(watch_key(run_key, run))
+      @runs.delete(run_key)
+      publish_running
+      discard(run)
+      tail = exit.message || RunRecord.log_tail(run)
+      if exit.offline
+        RunRecord.close(run, log: @log, failure: TranscodeRun::Failure::Lost, tail: tail)
+        # The next request for a GOP starts it again here.
+        PlaybackSession.unscoped.where(id: session_id).update_all(transcode_node_id: nil) # rubocop:disable Rails/SkipsModelValidations
+        @log.call("session #{session_id}: #{exit.message}; carrying on here")
+        return
+      end
+      # Its session already says why (NodeLink).
+      return refused(run_key, run, tail) if exit.failure == TranscodeRun::Failure::Refused
+
+      if exit.success?
+        # Done before it could be measured: it read at the share's speed
+        # all the way, if its whole film was inside the burst.
+        ShareMeasure.call(run, finished: true) unless run.measured
+        RunRecord.close(run, log: @log, failure: nil, status: 0, tail: tail)
+      elsif exit.signal
+        # Nothing here sends a signal to a run it still lists: it crashed.
+        fail_run(run_key, run, TranscodeRun::Failure::Crashed, "ffmpeg was killed by SIG#{::Signal.signame(T.must(exit.signal))}",
+          signal: exit.signal, tail: tail)
+      elsif exit.status
+        fail_run(run_key, run, TranscodeRun::Failure::Exited, "ffmpeg exited #{exit.status}", status: exit.status, tail: tail)
+      elsif exit.failure
+        fail_run(run_key, run, T.must(exit.failure), remote_failure(T.must(exit.failure), exit.message), tail: tail)
+      else
+        RunRecord.close(run, log: @log, failure: nil, tail: tail)
       end
     end
 
@@ -435,25 +643,42 @@ module Playback
       failure == TranscodeRun::Failure::Lost && message ? message : "ffmpeg was killed on its transcoder"
     end
 
-    # Pauses a run far ahead of what its player has asked for, and lets it
-    # go again when the player nears it: a paused or abandoned play no
-    # longer converts the rest of the film, nor fills the cache with it.
-    sig { void }
-    def throttle
+    # Pauses a run far ahead of its player, and lets it go again when the
+    # player nears it: a paused or abandoned play no longer converts the
+    # rest of the film, nor fills the cache with it.
+    sig { params(seen: T::Hash[String, Seen]).void }
+    def throttle(seen)
       @runs.each do |run_key, run|
         plan = run.plan
-        wanted = @wanted[run_key]
-        next if run.handle.remote? || plan.nil? || wanted.nil?
+        next if run.handle.remote? || plan.nil?
+
+        player = player_gop(run_key, plan, seen[run.session_id])
+        next if player.nil?
 
         run.advance_frontier(plan.gop_count)
-        ahead = plan.gop_start_ms([ run.frontier, plan.gop_count - 1 ].min) - plan.gop_start_ms([ wanted.gop, plan.gop_count - 1 ].min)
+        last = plan.gop_count - 1
+        ahead = plan.gop_start_ms([ run.frontier, last ].min) - plan.gop_start_ms([ player, last ].min)
         if !run.paused && ahead > AHEAD_PAUSE_MS
           run.handle.pause
           run.paused = true
+          run.paused_at = monotonic
+          RunTelemetry.paused(run, ahead_ms: ahead)
         elsif run.paused && ahead < AHEAD_RESUME_MS
-          resume(run)
+          resume(run, why: "near")
         end
       end
+    end
+
+    # Where a run's player is: the furthest of where it last had to ask and
+    # where it last said it was playing. Asking alone moved only on a miss —
+    # a player filling its buffer from what was made asks for nothing — so a
+    # run paused far ahead stayed paused until the player ran into its edge
+    # and waited there. A session's position is 0 until its first report,
+    # so a resume counts from where it began.
+    sig { params(run_key: String, plan: SegmentPlan, seen: T.nilable(Seen)).returns(T.nilable(Integer)) }
+    def player_gop(run_key, plan, seen)
+      position = seen && [ seen.position_seconds, seen.start_position_seconds ].compact.max
+      [ @wanted[run_key]&.gop, position && plan.gop_at((position * 1000).round) ].compact.max
     end
 
     # Each run here, once, while it is still inside its burst: how fast its
@@ -465,23 +690,142 @@ module Playback
       @runs.each_value { |run| ShareMeasure.call(run) unless run.measured || run.paused }
     end
 
-    sig { params(run: Run).void }
-    def resume(run)
+    # How fast each run is making film (RunTelemetry), every tick; a
+    # conversion that stays too slow for its player is let off a step
+    # (EncodeSpeed).
+    sig { params(seen: T::Hash[String, Seen]).void }
+    def sample_speeds(seen)
+      now = monotonic
+      @runs.each_value do |run|
+        speed = RunTelemetry.sample_speed(run, now: now)
+        next if speed.nil?
+
+        run.slow_samples = speed < EncodeSpeed::KEEPS_UP ? run.slow_samples + 1 : 0
+      end
+      @runs.select { |_, run| run.slow_samples >= EncodeSpeed::SLOW_SAMPLES }.each { |run_key, run| keep_up(run_key, run, seen) }
+    end
+
+    # A conversion making film slower than its player needs it. Not one
+    # held back on purpose — tuned ahead, reading a slow share (which a
+    # faster encoder wouldn't help), a smaller version (the player moves off
+    # it by itself) — nor one far enough ahead to outlast it.
+    sig { params(run_key: String, run: Run, seen: T::Hash[String, Seen]).void }
+    def keep_up(run_key, run, seen)
+      run.slow_samples = 0
+      plan = run.plan
+      pace = run.pace
+      return if plan.nil? || !run.video || !run.variant.zero? || run.paused || run.slow_noted
+      return if pace.standby || pace.slow? || (pace.throttled && pace.rate < EncodeSpeed::KEEPS_UP)
+
+      player = player_gop(run_key, plan, seen[run.session_id])
+      return if player && lead_ms(run, plan, player) > EncodeSpeed::LEAD_MS
+
+      session = PlaybackSession.unscoped.find_by(id: run.session_id)
+      return if session.nil? || !session.active?
+
+      height = session.stored_decision.video&.fetch("height", nil)
+      height = height.is_a?(Integer) ? height : nil
+      software = !run.handle.remote? && profile_for(session).kind == Encoders::Kind::Software
+      case EncodeSpeed.next_step(session.constraints, height: height, software: software)
+      when EncodeSpeed::Step::Faster then go_faster(run_key, run, session, plan)
+      when EncodeSpeed::Step::Smaller then go_smaller(run_key, run, session, T.must(height))
+      when nil then too_slow_anyway(run, session, height)
+      end
+    end
+
+    # Film a run has made ahead of where its player is.
+    sig { params(run: Run, plan: SegmentPlan, player: Integer).returns(Integer) }
+    def lead_ms(run, plan, player)
+      last = plan.gop_count - 1
+      plan.gop_start_ms([ run.advance_frontier(plan.gop_count), last ].min) - plan.gop_start_ms([ player, last ].min)
+    end
+
+    # On with a faster preset from where it has got to, kept on the
+    # session: its init segment is the same (EncoderArgs::FASTER_PRESET),
+    # so what's published plays straight on into what it makes now.
+    sig { params(run_key: String, run: Run, session: PlaybackSession, plan: SegmentPlan).void }
+    def go_faster(run_key, run, session, plan)
+      frontier = run.advance_frontier(plan.gop_count)
+      return if frontier >= plan.gop_count
+
+      version = Variants.find(session, run.variant)
+      return if version.nil?
+
+      faster = session.constraints.with(faster: true)
+      session.update_columns(decision: session.decision.merge("constraints" => faster.to_h)) # rubocop:disable Rails/SkipsModelValidations
+      @pending.delete(run_key)
+      message = "This machine wasn't converting it as fast as it plays: on from #{clock(plan, frontier)} with a faster preset"
+      @log.call("session #{session.id}: #{message}")
+      attention(session, message)
+      start(session, SegmentPlan.for(session), frontier, version, reason: RunTelemetry::Reason::Faster)
+    end
+
+    # Still too slow at its fastest: the session is let go with why, and
+    # the player's fallback starts it again where the viewer is, a rung
+    # smaller (Fallback). A smaller picture is a different stream, which a
+    # playlist the player already has can't be told of partway.
+    sig { params(run_key: String, run: Run, session: PlaybackSession, height: Integer).void }
+    def go_smaller(run_key, run, session, height)
+      smaller = T.must(EncodeSpeed.smaller_height(height))
+      message = "This machine couldn't convert it at #{height}p as fast as it plays: starting again at #{smaller}p where the viewer is"
+      RunRecord.close(run, log: @log, failure: TranscodeRun::Failure::TooSlow, tail: message)
+      Glass.increment("transcoder.failures", tags: { failure: TranscodeRun::Failure::TooSlow.serialize })
+      # Not tried again here: the same run would be just as slow.
+      @failed_at[run_key] = monotonic
+      stop_run(run_key)
+      @log.call("session #{session.id}: #{message}")
+      RunTelemetry.gave_up(session.id, run.variant, message)
+      session.transcode_failed!(message, severity: Activity::Severity::Warn)
+    end
+
+    # Too slow with nothing left to give up: the player will wait, and
+    # Needs attention says why — once a run.
+    sig { params(run: Run, session: PlaybackSession, height: T.nilable(Integer)).void }
+    def too_slow_anyway(run, session, height)
+      run.slow_noted = true
+      at = height ? " at #{height}p" : ""
+      message = "This machine can't convert it#{at} as fast as it plays, even at its fastest: it will pause to catch up"
+      @log.call("session #{session.id}: #{message}")
+      attention(session, message)
+    end
+
+    sig { params(session: PlaybackSession, message: String).void }
+    def attention(session, message)
+      Activity.record(source: "playback", event: "transcode.slow", severity: Activity::Severity::Warn, subject: session,
+        household_id: session.household_id, summary: message)
+    end
+
+    sig { params(plan: SegmentPlan, gop: Integer).returns(String) }
+    def clock(plan, gop)
+      seconds = plan.gop_start_ms(gop) / 1000
+      format("%<m>d:%<s>02d", m: seconds / 60, s: seconds % 60)
+    end
+
+    sig { params(run: Run, why: String).void }
+    def resume(run, why:)
       run.handle.resume
       run.paused = false
-      # Its silence while paused wasn't a stall.
-      run.progressed_at = monotonic
+      now = monotonic
+      paused_for = now - (run.paused_at || now)
+      RunTelemetry.resumed(run, why: why, paused_for: paused_for)
+      run.paused_for += paused_for
+      run.paused_at = nil
+      # Its silence while paused wasn't a stall, nor a speed.
+      run.progressed_at = now
+      run.speed_mark = nil
     end
 
     # The watchdog: a run asked for a GOP it hasn't made, that has made
     # nothing at all for too long, is stuck — however near the estimate
     # (Run#reaches?) says the GOP is. Every resend would otherwise be
     # answered by waiting on it, and the player by 503s until it gave up.
-    sig { void }
-    def watch_output
+    # local_only: just the runs here, between ticks (check_local); a remote
+    # run's progress is a query.
+    sig { params(local_only: T::Boolean).void }
+    def watch_output(local_only: false)
       now = monotonic
       @runs.dup.each do |run_key, run|
-        next if run.paused
+        next if run.paused || (local_only && run.handle.remote?)
 
         mark = output_mark(run)
         if mark != run.output_mark
@@ -530,11 +874,10 @@ module Playback
       last = @failed_at[run_key]
       @failed_at[run_key] = now
       gop = [ @wanted[run_key]&.gop, run.frontier ].compact.max || run.frontier
-      session = PlaybackSession.unscoped.find_by(id: run.session_id)
-      version = session && Variants.find(session, run.variant)
-      if (last.nil? || now - last > RETRY_WINDOW) && session&.active? && version
+      prepared = (last.nil? || now - last > RETRY_WINDOW) ? prepare(run.session_id, run.variant) : nil
+      if prepared
         @log.call("session #{run.session_id}: #{detail}; starting again at GOP #{gop}")
-        start(session, SegmentPlan.for(session), gop, version)
+        start(prepared.session, prepared.plan, gop, prepared.version, reason: RunTelemetry::Reason::Retry)
       else
         stop_run(run_key)
         last_line = tail.to_s.strip.lines.last.to_s.strip
@@ -546,6 +889,7 @@ module Playback
     sig { params(session_id: String, variant: Integer, message: String).void }
     def give_up(session_id, variant, message)
       @log.call("session #{session_id}: #{message}")
+      RunTelemetry.gave_up(session_id, variant, message)
       # A smaller version failing leaves the original playing; the player
       # moves to another version when its own requests time out.
       return unless variant.zero?
@@ -563,23 +907,17 @@ module Playback
         .where(last_seen_at: ...PlaybackSession::IDLE_AFTER.ago).find_each(&:end!)
     end
 
-    sig { void }
-    def stop_idle
+    # A channel tuned ahead fetches nothing once prerolled: its run is kept
+    # (paused by the throttle once far enough ahead) until its session ends,
+    # untouched for half an hour (end_abandoned_standby). Stopping it after
+    # IDLE made switching to it a cold start (docs/APPLETV_STALLS.md › R3).
+    sig { params(seen: T::Hash[String, Seen]).void }
+    def stop_idle(seen)
       return if @runs.empty?
 
       ids = @runs.values.map(&:session_id).uniq
-      # A channel tuned ahead fetches nothing once prerolled: its run is
-      # kept (paused by the throttle once far enough ahead) until its
-      # session ends, untouched for half an hour (end_abandoned_standby).
-      # Stopping it after IDLE made switching to it a cold start
-      # (docs/APPLETV_STALLS.md › R3).
-      # One read: which are still there, and of those which have gone quiet.
-      found = PlaybackSession.unscoped.where(id: ids)
-        .pluck(:id, Arel.sql(PlaybackSession.sanitize_sql_array([ "state = ? OR (last_seen_at < ? AND NOT standby)",
-          PlaybackSession::State::Ended.serialize, IDLE.ago ])))
-      quiet = found.filter_map { |id, idle| id if idle }
-      gone = ids - found.map(&:first)
-      (quiet + gone).each do |session_id|
+      quiet = ids.select { |id| seen[id]&.quiet != false }
+      quiet.each do |session_id|
         @log.call("session #{session_id}: stopping idle run")
         stop(session_id)
       end

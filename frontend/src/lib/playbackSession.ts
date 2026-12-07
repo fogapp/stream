@@ -1,19 +1,28 @@
 import { api, ApiError } from "@/api/client";
-import { adaptiveQuality, capabilityProfile, deviceKey } from "@/lib/capabilities";
+import { adaptiveQuality, capabilitiesSettled, capabilityProfile, deviceKey, prefersNativeHls } from "@/lib/capabilities";
 import type { PlayableKind, PlaybackSessionInfo } from "@/types";
+
+/** How long a play waits for this browser's measured answers before asking without them. */
+const CAPABILITIES_WAIT_MS = 150;
 
 /**
  * Asks for a play. Every one carries what this browser can decode, which
  * device it is, and whether it wants smaller versions to drop to — a
  * preview handed to its page plays on as the page would have asked.
+ *
+ * The player's hls.js is fetched alongside, not after the answer: on a
+ * page opened cold the idle warm-up may not have got to it yet.
  */
 export function createSession(body: Record<string, unknown>) {
-  return api.post<PlaybackSessionInfo>("/playback_sessions", {
-    ...body,
-    capabilities: capabilityProfile(),
-    device_key: deviceKey(),
-    abr: adaptiveQuality() || undefined,
-  });
+  if (!prefersNativeHls()) void import("hls.js/light").catch(() => undefined);
+  return capabilitiesSettled(CAPABILITIES_WAIT_MS).then(() =>
+    api.post<PlaybackSessionInfo>("/playback_sessions", {
+      ...body,
+      capabilities: capabilityProfile(),
+      device_key: deviceKey(),
+      abr: adaptiveQuality() || undefined,
+    }),
+  );
 }
 
 /** Ends a play; one that can't be told is ended by the server once it goes quiet. */

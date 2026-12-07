@@ -25,7 +25,9 @@ class FetchTrailersJob < ApplicationJob
       ActiveJob.perform_all_later(jobs)
     end
     Trailer.unscoped.where(state: Trailer::State::Failed.serialize, attempts: ...Trailer::MAX_ATTEMPTS)
-      .where(updated_at: ...20.hours.ago).find_each { |trailer| FetchTrailerJob.perform_later(trailer.id) }
+      .where(updated_at: ...20.hours.ago).in_batches(of: 1000) do |batch|
+        ActiveJob.perform_all_later(batch.pluck(:id).map { |id| FetchTrailerJob.new(id) })
+      end
   end
 
   private

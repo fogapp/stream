@@ -22,9 +22,9 @@ export interface TranscodeNode {
   ffmpeg: string | null;
   worker_version: string | null;
   tone_mapping: string;
-  /** A transcoder fog provides (fog-compute/1): its pool of machines, and the room fog last said it has. */
-  fog_pool: string | null;
-  fog_free: { interactive: number; batch: number } | null;
+  /** A transcoder think provides: its pool of the household's machines, and the room think last said it has. */
+  pool: string | null;
+  pool_free: { interactive: number; batch: number } | null;
   runs: { id: string; kind: "session" | "optimize"; state: "pending" | "running" | "stopping" | "exited"; title: string | null }[];
   created_at: string;
 }

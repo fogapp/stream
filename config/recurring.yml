@@ -101,6 +101,15 @@ production: &production
     schedule: every day at 3:55am
     description: "Find and fetch trailers for films and shows that don't have one, and retry ones that failed."
 
+  retry_episode_details:
+    class: RetryEpisodeDetailsJob
+    queue: default
+    # A file is due on the one run after each of its looks (1 hour after it
+    # arrived, 3, 6, 12, then days out to 14): keep this hourly, or change
+    # RetryEpisodeDetailsJob::EVERY with it.
+    schedule: every hour at minute 33
+    description: "Ask TMDB again about episodes that arrived before TMDB had their title, overview or still."
+
   refresh_collections:
     class: RefreshCollectionsJob
     queue: default

@@ -1,13 +1,13 @@
 import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ImagePlus, Upload, X } from "lucide-react";
+import { Upload, X } from "lucide-react";
 import { api } from "@/api/client";
 import { keys } from "@/lib/queryKeys";
 import { Button } from "@/components/ui/Button";
 import { FormError } from "@/components/ui/Form";
 import { IconButton } from "@/components/ui/IconButton";
 import { QueryState } from "@/components/ui/PageState";
-import { Segmented } from "@/components/ui/Segmented";
+import { TabList, TabPanel, Tabs } from "@/components/ui/Tabs";
 import type { ArtworkChoices } from "@/types";
 
 const KINDS = [
@@ -19,22 +19,8 @@ type Kind = (typeof KINDS)[number]["key"];
 /**
  * Choosing a title's poster or background (PROPOSAL §7.2): one of TMDB's
  * others, or an upload. Either is kept through metadata refreshes until
- * reset. Admins only.
+ * reset. Admins only. Opened by the button in lazyEditors, or a "…" menu.
  */
-export function ArtworkPicker({ ownerType, ownerId }: { ownerType: "movie" | "show"; ownerId: string }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      <Button size="lg" variant="ghost" onClick={() => setOpen(true)}>
-        <ImagePlus className="h-4 w-4" aria-hidden />
-        Change pictures
-      </Button>
-      {open ? <ArtworkPickerDialog ownerType={ownerType} ownerId={ownerId} onClose={() => setOpen(false)} /> : null}
-    </>
-  );
-}
-
-/** The picker itself, for a control that isn't this button (a "…" menu's). */
 export function ArtworkPickerDialog({ ownerType, ownerId, onClose }: { ownerType: "movie" | "show"; ownerId: string; onClose: () => void }) {
   const queryClient = useQueryClient();
   const [kind, setKind] = useState<Kind>("poster");
@@ -68,9 +54,11 @@ export function ArtworkPickerDialog({ ownerType, ownerId, onClose }: { ownerType
 
   return (
     <div role="dialog" aria-modal="true" aria-label="Change pictures" className="fixed inset-0 z-50 overflow-y-auto bg-background/95 p-4 sm:p-8">
-      <div className="mx-auto max-w-6xl space-y-4">
+      {/* Poster and Background each swap the whole gallery (and what Upload
+          and reset act on), so they're tabs, drawn as Segmented's buttons. */}
+      <Tabs active={kind} onChange={setKind} className="mx-auto max-w-6xl space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <Segmented segments={KINDS} value={kind} onChange={(key) => setKind(key as Kind)} label="Picture" />
+          <TabList tabs={KINDS} active={kind} label="Picture" look="segmented" />
           <div className="flex items-center gap-2">
             <input
               ref={file}
@@ -97,40 +85,42 @@ export function ArtworkPickerDialog({ ownerType, ownerId, onClose }: { ownerType
             </IconButton>
           </div>
         </div>
-        <FormError message={error ? (error as Error).message : null} />
-        {busy ? <p className="text-sm text-muted">Rendering…</p> : null}
-        <QueryState query={choices} errorMessage="TMDB's pictures didn't load.">
-          {(data) =>
-            data.choices.length === 0 ? (
-              <p className="text-sm text-muted">TMDB has no other pictures for this. Upload one instead.</p>
-            ) : (
-              <ul className={kind === "poster" ? "grid grid-cols-3 gap-3 sm:grid-cols-5 lg:grid-cols-7" : "grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3"}>
-                {data.choices.map((choice) => {
-                  const current = data.current?.path === choice.path;
-                  return (
-                    <li key={choice.path}>
-                      <button
-                        type="button"
-                        onClick={() => choose.mutate(choice.path)}
-                        disabled={busy || current}
-                        aria-pressed={current}
-                        aria-label={`Use this ${kind === "poster" ? "poster" : "background"}${choice.language ? ` (${choice.language})` : ""}`}
-                        className={
-                          current
-                            ? "block w-full overflow-hidden rounded-[var(--radius-card)] ring-4 ring-primary"
-                            : "block w-full overflow-hidden rounded-[var(--radius-card)] ring-1 ring-border hover:ring-primary"
-                        }
-                      >
-                        <img src={choice.preview} alt="" loading="lazy" className={kind === "poster" ? "aspect-[2/3] w-full object-cover" : "aspect-video w-full object-cover"} />
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            )
-          }
-        </QueryState>
-      </div>
+        <TabPanel value={kind} className="space-y-4">
+          <FormError message={error ? (error as Error).message : null} />
+          {busy ? <p className="text-sm text-muted">Rendering…</p> : null}
+          <QueryState query={choices} errorMessage="TMDB's pictures didn't load.">
+            {(data) =>
+              data.choices.length === 0 ? (
+                <p className="text-sm text-muted">TMDB has no other pictures for this. Upload one instead.</p>
+              ) : (
+                <ul className={kind === "poster" ? "grid grid-cols-3 gap-3 sm:grid-cols-5 lg:grid-cols-7" : "grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3"}>
+                  {data.choices.map((choice) => {
+                    const current = data.current?.path === choice.path;
+                    return (
+                      <li key={choice.path}>
+                        <button
+                          type="button"
+                          onClick={() => choose.mutate(choice.path)}
+                          disabled={busy || current}
+                          aria-pressed={current}
+                          aria-label={`Use this ${kind === "poster" ? "poster" : "background"}${choice.language ? ` (${choice.language})` : ""}`}
+                          className={
+                            current
+                              ? "block w-full overflow-hidden rounded-[var(--radius-card)] ring-4 ring-primary"
+                              : "block w-full overflow-hidden rounded-[var(--radius-card)] ring-1 ring-border hover:ring-primary"
+                          }
+                        >
+                          <img src={choice.preview} alt="" loading="lazy" className={kind === "poster" ? "aspect-[2/3] w-full object-cover" : "aspect-video w-full object-cover"} />
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )
+            }
+          </QueryState>
+        </TabPanel>
+      </Tabs>
     </div>
   );
 }

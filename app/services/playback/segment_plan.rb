@@ -47,7 +47,7 @@ module Playback
       file_id = session.media_file_id.to_s
       copy = session.video_copy?
       target = session.segment_target_ms
-      stamp = MediaFile.unscoped.where(id: file_id).pick(:updated_at)
+      stamp = stamp_of(session)
       key = "#{file_id}:#{copy}:#{target}"
       cached = BUILT.fetch(key)
       return cached.last if cached && cached.first == stamp
@@ -56,6 +56,17 @@ module Playback
       BUILT.store(key, [ stamp, plan ])
       plan
     end
+
+    # The file's updated_at, to the microsecond the column keeps: from the
+    # file already loaded with the session when there is one (Start has it
+    # in hand), else asked for.
+    sig { params(session: PlaybackSession).returns(T.nilable(ActiveSupport::TimeWithZone)) }
+    def self.stamp_of(session)
+      loaded = session.association(:media_file).loaded? ? session.media_file : nil
+      stamp = loaded && loaded.id == session.media_file_id ? loaded.updated_at : MediaFile.unscoped.where(id: session.media_file_id).pick(:updated_at)
+      stamp&.floor(6)
+    end
+    private_class_method :stamp_of
 
     # Times are the file's own (-copyts), which start where it does: a
     # broadcast recording's at 95,000 s, say. The plan ends at that start
@@ -194,6 +205,10 @@ module Playback
       index = @segments.rindex { |segment| segment.start_ms <= at }
       index || 0
     end
+
+    # The GOP playing at a position (the player's, from the stream's start).
+    sig { params(ms: Integer).returns(Integer) }
+    def gop_at(ms) = gop_containing(@gop_starts.fetch(0) + ms) || 0
 
     sig { returns(Integer) }
     def target_duration_seconds = (@segments.map(&:duration_ms).max.to_i / 1000.0).ceil

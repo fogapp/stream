@@ -2,16 +2,16 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "@/api/client";
-import type { Column, SortState } from "@/lib/dataTable";
 import { FAILURE_CLASS_LABELS } from "@/lib/playback";
 import { keys } from "@/lib/queryKeys";
+import { DataTable, type Column } from "@/fog-ui/fog/data-table";
+import { TableFrame } from "@/fog-ui/fog/table-filter-bar";
 import { absoluteTime, relativeTime } from "@/lib/time";
 import { Badge } from "@/components/ui/Badge";
 import { ConfirmButton } from "@/components/ui/ConfirmButton";
-import { DataTable } from "@/components/ui/DataTable";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/PageState";
-import { Pager } from "@/components/ui/Pager";
 import type { Page, PlaybackLessonRow } from "@/types";
+import { pageFooter } from "./pageFooter";
 
 const PER = 50;
 
@@ -21,9 +21,8 @@ const PER = 50;
  * it's tried again — and Forget, to try it now.
  */
 export function LearnedTable() {
+  // From 1, as the API counts.
   const [page, setPage] = useState(1);
-  // Most recent failure first, as the server orders them.
-  const [sort, setSort] = useState<SortState>({ key: "when", direction: "desc" });
   const queryClient = useQueryClient();
   const query = { page, per: PER };
   const lessons = useQuery({
@@ -98,9 +97,9 @@ export function LearnedTable() {
   ];
 
   return (
-    <div className="space-y-3">
-      <DataTable caption="What plays have taught" columns={columns} rows={rows} rowKey={(row) => row.id} sort={sort} onSortChange={setSort} presorted />
-      <Pager page={page} per={PER} total={lessons.data.total} onChange={setPage} noun="lessons" />
-    </div>
+    <TableFrame footer={pageFooter({ page, per: PER, total: lessons.data.total, noun: "lesson", onPage: setPage })}>
+      {/* Most recent failure first, as the server orders them. */}
+      <DataTable caption="What plays have taught" columns={columns} rows={rows} rowKey={(row) => row.id} />
+    </TableFrame>
   );
 }

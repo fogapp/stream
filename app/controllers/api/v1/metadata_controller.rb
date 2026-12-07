@@ -18,9 +18,13 @@ module Api
         render_errors(e.message)
       end
 
+      # Says why not, rather than enqueue a job that would quietly do nothing.
       sig { void }
       def refresh
-        RefreshMetadataJob.perform_later(record.class.name.to_s, record.id)
+        return render_errors("Add a TMDB key in Settings › Integrations first.") if Tmdb::Client.for(current_household!).nil?
+        return render_errors("This isn't matched to TMDB yet, so there's nothing to refresh it from.") if tmdb_id.nil?
+
+        RefreshMetadataJob.perform_later(record.class.name.to_s, record.id, seasons: true)
         head :accepted
       end
 
@@ -37,6 +41,13 @@ module Api
           end,
           T.nilable(Catalog::Editing::Record)
         )
+      end
+
+      # An episode is refreshed through its show's season.
+      sig { returns(T.nilable(Integer)) }
+      def tmdb_id
+        title = record
+        title.is_a?(Episode) ? title.show&.tmdb_id : title.tmdb_id
       end
 
       sig { params(saved: Catalog::Editing::Record).returns(T::Hash[String, T.untyped]) }

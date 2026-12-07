@@ -1,6 +1,7 @@
 import { useRef, useState, type PointerEvent } from "react";
 import { formatClock } from "@/lib/format";
 import type { Chapter, TrickplayInfo } from "@/types";
+import { chapterAt } from "@/components/player/chapters";
 
 const PREVIEW_WIDTH = 192;
 
@@ -44,7 +45,7 @@ export function SeekBar({
   const percent = (value: number) => `${duration > 0 ? Math.min(value / duration, 1) * 100 : 0}%`;
   const position = dragAt ?? current;
   const shown = dragAt ?? hover ?? current;
-  const chapter = chapters.find((candidate) => shown >= candidate.start && shown < candidate.end) ?? null;
+  const chapter = chapterAt(chapters, shown, duration);
 
   return (
     <div

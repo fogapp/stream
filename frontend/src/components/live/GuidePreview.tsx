@@ -24,18 +24,24 @@ const SETTLE_MS = 600;
  * element, still playing, as far into the program as it was. A channel that
  * would need converting shows its still. With `sound` it has a mute
  * button: muted until that's pressed, except back from a channel that was
- * playing aloud, whose sound carries on too.
+ * playing aloud, whose sound carries on too. With `onOpen` the picture is
+ * a button: the channel, filling the window.
  */
 export function GuidePreview({
   stationId,
   airing,
   image,
   sound = false,
+  onOpen,
+  openLabel,
 }: {
   stationId: string | null;
   airing: Airing | null;
   image: ImageInfo | null | undefined;
   sound?: boolean;
+  /** Clicking the picture: the channel, filling the window. */
+  onOpen?: () => void;
+  openLabel?: string;
 }) {
   const video = useRef<HTMLVideoElement>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -154,6 +160,10 @@ export function GuidePreview({
         className={cn("absolute inset-0 h-full w-full bg-background object-cover transition-opacity", picture ? "opacity-100" : "opacity-0")}
         onPlaying={() => setPicture(true)}
       />
+      {onOpen ? (
+        // Over the picture and under the mute button: the whole picture is the way in.
+        <button type="button" aria-label={openLabel ?? "Watch this channel"} title={openLabel} onClick={onOpen} className="absolute inset-0 cursor-pointer" />
+      ) : null}
       {sound && picture ? (
         <IconButton
           label={muted ? "Unmute the preview" : "Mute the preview"}

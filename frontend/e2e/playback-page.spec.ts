@@ -11,11 +11,11 @@ test("a health card opens the plays it counted, and a play says why it failed", 
   await page.getByRole("link", { name: /Plays that ended on an error/ }).click();
   await expect(page).toHaveURL(/tab=sessions/);
   await expect(page).toHaveURL(/outcomes=failed/);
-  await expect(page.getByRole("button", { name: "Conversion failed", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: "Filter: Outcome is Conversion failed" })).toBeVisible();
 
   const row = page.getByRole("row", { name: /Case MPEG2 TS/ });
   await expect(row).toContainText("Conversion failed");
-  await row.getByRole("button", { name: "Details" }).click();
+  await row.getByRole("button", { name: "Show details" }).click();
   await expect(page.getByText("MEDIA_ERR_SRC_NOT_SUPPORTED")).toBeVisible();
   await expect(page.getByText("ffmpeg exited 1: Conversion failed!")).toBeVisible();
 
@@ -62,8 +62,10 @@ test("optimizing many at once says what it did, and Don't optimize takes a file 
   await expect(page.getByText("Won't optimize 1")).toBeVisible();
   await expect(page.getByRole("row", { name: /Case HEVC HDR10/ })).toHaveCount(0);
 
+  // The filter's pill swaps "Not optimized" for "Not optimizing".
+  await page.getByRole("button", { name: "Filter: Optimized is Not optimized" }).click();
   await page.getByRole("button", { name: "Not optimizing", exact: true }).click();
-  await page.getByRole("button", { name: "Not optimized", exact: true }).click();
+  await expect(page).toHaveURL(/statuses=skipped/);
   await expect(page.getByRole("row", { name: /Case HEVC HDR10/ })).toContainText("Not optimizing");
 });
 

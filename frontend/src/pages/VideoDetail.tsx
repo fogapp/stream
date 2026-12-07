@@ -5,7 +5,7 @@ import { Eye, EyeOff, ExternalLink, Pin, Play, RotateCcw, UserRound } from "luci
 import { api, apiErrorMessage } from "@/api/client";
 import { keys } from "@/lib/queryKeys";
 import { videoQuery } from "@/lib/queries";
-import { refreshWatched } from "@/lib/watched";
+import { useSetWatched } from "@/hooks/useSetWatched";
 import { formatClock, formatDay } from "@/lib/format";
 import { AddToPlaylist } from "@/components/viewing/AddToPlaylist";
 import { PlayNextButton, videoNext } from "@/components/viewing/PlayNextButton";
@@ -13,7 +13,7 @@ import { WatchLaterButton } from "@/components/viewing/WatchLaterButton";
 import { DownloadButton } from "@/components/viewing/DownloadButton";
 import { ArtworkImage } from "@/components/viewing/ArtworkImage";
 import { Description } from "@/components/viewing/Description";
-import { IdentifyVideo } from "@/components/viewing/IdentifyVideo";
+import { IdentifyVideo } from "@/components/viewing/lazyEditors";
 import { PlayOnScreen } from "@/components/remote/PlayOnScreen";
 import { ProgressBar } from "@/components/ui/ProgressBar";
 import { TranscriptPanel } from "@/components/viewing/TranscriptPanel";
@@ -44,10 +44,7 @@ export function VideoDetail() {
 
 function VideoPage({ video }: { video: Video }) {
   const queryClient = useQueryClient();
-  const toggle = useMutation({
-    mutationFn: () => api.post("/watch_states", { playable_type: "video", playable_id: video.id, watched: !video.watched }),
-    onSuccess: () => refreshWatched(queryClient, { kind: "video", id: video.id, watched: !video.watched }),
-  });
+  const toggle = useSetWatched();
 
   const retention = video.retention;
   const keep = useMutation({
@@ -118,7 +115,7 @@ function VideoPage({ video }: { video: Video }) {
           ) : null}
           <span className="flex-1" />
           {video.playable ? <PlayOnScreen kind="video" id={video.id} /> : null}
-          <Button variant="ghost" onClick={() => toggle.mutate()} disabled={toggle.isPending}>
+          <Button variant="ghost" onClick={() => toggle.mutate({ item: video, watched: !video.watched })} disabled={toggle.isPending}>
             {video.watched ? <EyeOff className="h-4 w-4" aria-hidden /> : <Eye className="h-4 w-4" aria-hidden />}
             {video.watched ? "Mark unwatched" : "Mark watched"}
           </Button>

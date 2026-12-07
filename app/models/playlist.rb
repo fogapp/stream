@@ -60,6 +60,32 @@ class Playlist < ApplicationRecord
     end
   end
 
+  # Each playlist's count of what the profile may see, and the first of it
+  # (all the Playlists page shows), without loading the rest: a fixed number
+  # of queries however many playlists and however long they are.
+  class Summary < T::Struct
+    const :count, Integer
+    const :first, T.nilable(T.any(Movie, Episode, Video))
+  end
+
+  sig { params(playlists: T::Array[Playlist]).returns(T::Hash[String, Summary]) }
+  def self.summaries(playlists)
+    rows = PlaylistItem.where(playlist_id: playlists.map(&:id)).order(:position, :created_at).pluck(:playlist_id, :item_type, :item_id)
+    visible = rows.group_by { |_, type, _| type }.to_h { |type, some| [ type, Viewing::Access.visible_ids(type.to_s, some.map(&:last).uniq) ] }
+    shown = rows.select { |_, type, id| visible.fetch(type).include?(id) }.group_by(&:first)
+    firsts = shown.values.map(&:first).group_by { |_, type, _| type }.transform_values { |some| some.map(&:last) }
+    found = {
+      "Movie" => Movie.where(id: firsts.fetch("Movie", [])),
+      "Episode" => Episode.where(id: firsts.fetch("Episode", [])).includes(:show),
+      "Video" => Video.where(id: firsts.fetch("Video", [])).includes(:channel)
+    }.to_h { |type, scope| [ type, firsts.key?(type) ? scope.index_by(&:id) : {} ] }
+    playlists.to_h do |playlist|
+      some = shown.fetch(playlist.id, [])
+      _, type, id = some.first
+      [ playlist.id, Summary.new(count: some.size, first: type && found.fetch(type)[id]) ]
+    end
+  end
+
   # What plays after this one: the next item that has a readable file.
   sig { params(current: T.untyped).returns(T.nilable(T.any(Movie, Episode, Video))) }
   def after(current)

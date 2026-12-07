@@ -3,7 +3,7 @@ import { capabilityProfile, deviceKey } from "@/lib/capabilities";
 import { deleteItem, getItem, lastProfileId, listItems, putItem, updateItem, type OfflineItem } from "./store";
 
 /** OfflineDownloadSerializer — what asking to download returns. */
-export interface OfflineDownloadInfo {
+interface OfflineDownloadInfo {
   id: string;
   playable: { type: string; id: string };
   title: string;

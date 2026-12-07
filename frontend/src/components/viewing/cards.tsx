@@ -5,6 +5,7 @@ import { ProgressBar } from "@/components/ui/ProgressBar";
 import { IconButton } from "@/components/ui/IconButton";
 import { ItemActions } from "@/components/viewing/ItemActions";
 import { cn } from "@/lib/cn";
+import { useTitlePrefetch } from "@/hooks/useTitlePrefetch";
 import type { EpisodeCard, MissingPart, MovieCard, ShowCard, VideoCard } from "@/types";
 
 const POSTER_SIZES = "(min-width: 1280px) 12rem, (min-width: 768px) 10rem, 40vw";
@@ -18,9 +19,10 @@ function TitleFallback({ title }: { title: string }) {
 export function PosterCard({ item, className }: { item: MovieCard | ShowCard; className?: string }) {
   const href = item.kind === "movie" ? `/movie/${item.id}` : `/show/${item.id}`;
   const poster = item.images.poster ?? null;
+  const prefetch = useTitlePrefetch(item.kind, item.id);
   return (
     <div className={cn("group relative min-w-0", className)}>
-    <Link to={href} className="block">
+    <Link to={href} className="block" {...prefetch}>
       <div className="relative">
         <ArtworkImage
           image={poster ?? item.images.thumb}
@@ -116,12 +118,15 @@ export function WideCard({
   const href =
     item.kind === "show" ? `/show/${item.id}${item.season_number != null ? `?season=${item.season_number}` : ""}` : `/watch/${item.kind}/${item.id}`;
   const progress = item.kind === "show" ? null : item.progress;
+  // A show's card opens its page: ask for it ahead. Everything else plays,
+  // and the press already warms its session.
+  const prefetch = useTitlePrefetch("show", item.id, item.kind === "show" ? item.season_number : null);
   // A video's channel is its own link, to the channel's page — beside the
   // card's link rather than in it.
   const channel = item.kind === "video" ? item.channel : null;
   return (
     <div className={cn("group relative min-w-0", className)}>
-    <Link to={href} className="block">
+    <Link to={href} className="block" {...(item.kind === "show" ? prefetch : {})}>
       <div className="relative">
         <ArtworkImage
           image={image}
@@ -160,6 +165,7 @@ export function WideCard({
       {onDismiss ? (
         <IconButton
           label={`Remove ${heading} from ${onDismiss.from}`}
+          tooltip={`Remove from ${onDismiss.from}`}
           onClick={onDismiss.dismiss}
           className="absolute right-1.5 top-1.5 rounded-full bg-background/80 text-foreground opacity-0 focus-visible:opacity-100 group-hover:opacity-100"
         >

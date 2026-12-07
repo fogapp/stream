@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_08_130200) do
+ActiveRecord::Schema[8.1].define(version: 2026_11_29_120000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "citext"
   enable_extension "pg_catalog.plpgsql"
@@ -57,16 +57,16 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_08_130200) do
     t.float "media_end"
     t.uuid "media_file_id"
     t.float "media_start", default: 0.0, null: false
-    t.integer "mlb_game_pk"
     t.uuid "playable_id", null: false
     t.string "playable_type", null: false
-    t.string "program_subtitle"
-    t.string "program_title"
     t.string "reason", null: false
     t.string "series_key", null: false
     t.datetime "starts_at", null: false
     t.uuid "station_block_id"
     t.uuid "station_id", null: false
+    t.integer "mlb_game_pk"
+    t.string "program_title"
+    t.string "program_subtitle"
     t.index ["household_id"], name: "index_airings_on_household_id"
     t.index ["media_file_id"], name: "index_airings_on_media_file_id"
     t.index ["playable_type", "playable_id"], name: "index_airings_on_playable"
@@ -99,13 +99,14 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_08_130200) do
     t.integer "duration_ms"
     t.string "error"
     t.datetime "finished_at"
-    t.uuid "live_stream_id"
     t.uuid "media_file_id"
     t.datetime "started_at"
     t.string "status", default: "pending", null: false
     t.string "step", null: false
     t.string "tool_version"
     t.datetime "updated_at", null: false
+    t.uuid "live_stream_id"
+    t.integer "held_ms"
     t.index ["live_stream_id", "step"], name: "index_analysis_runs_on_live_stream_id_and_step", unique: true, where: "(live_stream_id IS NOT NULL)"
     t.index ["media_file_id", "step"], name: "index_analysis_runs_on_media_file_id_and_step", unique: true
     t.index ["step", "status"], name: "index_analysis_runs_on_step_and_status"
@@ -115,14 +116,14 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_08_130200) do
   create_table "api_sessions", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
     t.datetime "created_at", null: false
     t.string "device"
-    t.datetime "expires_at"
-    t.string "handoff_digest"
-    t.datetime "handoff_expires_at"
     t.datetime "last_used_at"
-    t.string "oidc_sid"
     t.string "token", null: false
     t.datetime "updated_at", null: false
     t.uuid "user_id", null: false
+    t.string "oidc_sid"
+    t.datetime "expires_at"
+    t.string "handoff_digest"
+    t.datetime "handoff_expires_at"
     t.index ["handoff_digest"], name: "index_api_sessions_on_handoff_digest", unique: true
     t.index ["oidc_sid"], name: "index_api_sessions_on_oidc_sid"
     t.index ["token"], name: "index_api_sessions_on_token", unique: true
@@ -135,10 +136,10 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_08_130200) do
     t.datetime "last_used_at"
     t.string "name", null: false
     t.string "prefix", null: false
-    t.string "scope", default: "full", null: false
     t.string "token_digest", null: false
     t.datetime "updated_at", null: false
     t.uuid "user_id", null: false
+    t.string "scope", default: "full", null: false
     t.index ["token_digest"], name: "index_api_tokens_on_token_digest", unique: true
     t.index ["user_id"], name: "index_api_tokens_on_user_id"
   end
@@ -146,19 +147,19 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_08_130200) do
   create_table "app_settings", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
     t.datetime "created_at", null: false
     t.boolean "fetch_trailers", default: true, null: false
-    t.datetime "fog_attested_at"
     t.integer "max_video_transcodes"
     t.string "ntfy_url"
     t.boolean "optimize_automatically", default: true, null: false
     t.integer "optimize_budget_gb", default: 200, null: false
     t.integer "optimize_max_height", default: 1080, null: false
-    t.boolean "optimize_paused", default: false, null: false
     t.integer "optimize_quiet_end_hour", default: 7, null: false
     t.integer "optimize_quiet_start_hour", default: 1, null: false
     t.string "time_zone"
     t.datetime "updated_at", null: false
     t.string "webhook_url"
     t.boolean "youtube_end_screen", default: true, null: false
+    t.boolean "optimize_paused", default: false, null: false
+    t.datetime "fog_attested_at"
     t.index "(true)", name: "index_app_settings_singleton", unique: true
   end
 
@@ -238,11 +239,11 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_08_130200) do
     t.boolean "skip_shorts", default: true, null: false
     t.string "sort_title", null: false
     t.string "title", null: false
-    t.string "title_filter"
     t.boolean "tracked", default: false, null: false
     t.datetime "updated_at", null: false
     t.string "url"
     t.string "youtube_id"
+    t.string "title_filter"
     t.index ["household_id", "youtube_id"], name: "index_channels_on_household_id_and_youtube_id"
     t.index ["library_id", "folder"], name: "index_channels_on_library_id_and_folder", unique: true
   end
@@ -272,6 +273,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_08_130200) do
     t.string "sort_title", null: false
     t.string "title", null: false
     t.datetime "updated_at", null: false
+    t.virtual "captured_md", type: :integer, as: "(((EXTRACT(month FROM captured_at) * (100)::numeric) + EXTRACT(day FROM captured_at)))::integer", stored: true
+    t.index ["household_id", "captured_md"], name: "index_clips_on_household_id_and_captured_md"
     t.index ["household_id", "immich_id"], name: "index_clips_on_household_id_and_immich_id", unique: true, where: "(immich_id IS NOT NULL)"
     t.index ["household_id"], name: "index_clips_on_household_id"
     t.index ["library_id", "captured_at"], name: "index_clips_on_library_id_and_captured_at"
@@ -289,15 +292,15 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_08_130200) do
   end
 
   create_table "collection_parts", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
-    t.uuid "collection_id", null: false
-    t.datetime "created_at", null: false
     t.uuid "household_id", null: false
-    t.text "overview"
-    t.integer "position", default: 0, null: false
-    t.string "poster_path"
-    t.date "release_date"
-    t.string "title", null: false
+    t.uuid "collection_id", null: false
     t.integer "tmdb_id", null: false
+    t.string "title", null: false
+    t.date "release_date"
+    t.text "overview"
+    t.string "poster_path"
+    t.integer "position", default: 0, null: false
+    t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.index ["collection_id", "tmdb_id"], name: "index_collection_parts_on_collection_id_and_tmdb_id", unique: true
     t.index ["household_id"], name: "index_collection_parts_on_household_id"
@@ -433,22 +436,22 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_08_130200) do
   end
 
   create_table "fog_integrations", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.uuid "household_id", null: false
     t.uuid "api_token_id"
     t.string "consumer", null: false
-    t.datetime "created_at", null: false
-    t.uuid "household_id", null: false
     t.string "offer", null: false
+    t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.index ["api_token_id"], name: "index_fog_integrations_on_api_token_id"
     t.index ["household_id"], name: "index_fog_integrations_on_household_id"
   end
 
   create_table "folder_listings", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
-    t.datetime "created_at", null: false
-    t.jsonb "entries", default: {}, null: false
     t.uuid "household_id", null: false
     t.uuid "library_id", null: false
     t.string "root", null: false
+    t.jsonb "entries", default: {}, null: false
+    t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.index ["household_id"], name: "index_folder_listings_on_household_id"
     t.index ["library_id", "root"], name: "index_folder_listings_on_library_id_and_root", unique: true
@@ -470,11 +473,11 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_08_130200) do
   end
 
   create_table "identities", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
-    t.datetime "created_at", null: false
+    t.uuid "user_id", null: false
     t.string "issuer", null: false
     t.string "subject", null: false
+    t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
-    t.uuid "user_id", null: false
     t.index ["issuer", "subject"], name: "index_identities_on_issuer_and_subject", unique: true
     t.index ["subject"], name: "index_identities_on_subject"
     t.index ["user_id"], name: "index_identities_on_user_id"
@@ -548,29 +551,29 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_08_130200) do
   end
 
   create_table "live_streams", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
-    t.integer "consecutive_failures", default: 0, null: false
-    t.string "container"
-    t.string "content_rating"
-    t.datetime "created_at", null: false
-    t.text "description"
-    t.string "feed"
     t.uuid "household_id", null: false
-    t.boolean "keep_connected", default: false, null: false
+    t.uuid "library_id"
+    t.string "name", null: false
+    t.string "sort_title", null: false
     t.string "kind", null: false
+    t.text "url", null: false
+    t.boolean "trust_certificate", default: false, null: false
+    t.text "description"
+    t.string "content_rating"
+    t.integer "rating_age"
+    t.string "status", default: "online", null: false
+    t.datetime "last_seen_at"
     t.string "last_error"
     t.datetime "last_error_at"
-    t.datetime "last_seen_at"
-    t.uuid "library_id"
-    t.integer "mlb_team_id"
-    t.string "name", null: false
+    t.integer "consecutive_failures", default: 0, null: false
+    t.string "container"
     t.datetime "probed_at"
-    t.integer "rating_age"
-    t.string "sort_title", null: false
-    t.string "status", default: "online", null: false
-    t.datetime "still_at"
-    t.boolean "trust_certificate", default: false, null: false
+    t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
-    t.text "url", null: false
+    t.boolean "keep_connected", default: false, null: false
+    t.datetime "still_at"
+    t.string "feed"
+    t.integer "mlb_team_id"
     t.index ["household_id", "mlb_team_id"], name: "index_live_streams_on_household_id_and_mlb_team_id", unique: true, where: "(mlb_team_id IS NOT NULL)"
     t.index ["household_id"], name: "index_live_streams_on_household_id"
     t.index ["library_id", "sort_title"], name: "index_live_streams_on_library_id_and_sort_title"
@@ -606,12 +609,12 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_08_130200) do
     t.string "path", null: false
     t.jsonb "probe", default: {}, null: false
     t.datetime "probed_at"
-    t.jsonb "sidecar_subtitles"
     t.bigint "size", null: false
-    t.float "start_time"
     t.string "state", default: "discovered", null: false
     t.float "true_peak_dbfs"
     t.datetime "updated_at", null: false
+    t.jsonb "sidecar_subtitles"
+    t.float "start_time"
     t.index ["household_id", "fingerprint"], name: "index_media_files_on_household_id_and_fingerprint"
     t.index ["household_id", "path"], name: "index_media_files_on_household_id_and_path", unique: true
     t.index ["household_id", "state", "id"], name: "index_media_files_on_household_id_and_state_and_id"
@@ -623,39 +626,39 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_08_130200) do
     t.bigint "bit_rate"
     t.string "channel_layout"
     t.integer "channels"
-    t.string "chroma"
     t.string "codec"
-    t.string "codec_tag"
     t.string "color_primaries"
     t.string "color_transfer"
-    t.boolean "comment", default: false, null: false
     t.datetime "created_at", null: false
     t.boolean "default", default: false, null: false
     t.integer "dolby_vision_profile"
-    t.string "field_order"
     t.boolean "forced", default: false, null: false
     t.float "frame_rate"
-    t.integer "has_b_frames"
     t.string "hdr_format"
-    t.boolean "hearing_impaired", default: false, null: false
     t.integer "height"
     t.integer "index", null: false
     t.string "kind", null: false
     t.string "language"
     t.integer "level"
-    t.uuid "live_stream_id"
     t.uuid "media_file_id"
     t.string "pixel_format"
     t.string "profile"
-    t.integer "refs"
-    t.integer "rotation"
-    t.string "sample_aspect_ratio"
-    t.integer "sample_rate"
-    t.float "start_time"
     t.string "title"
     t.datetime "updated_at", null: false
-    t.boolean "visual_impaired", default: false, null: false
     t.integer "width"
+    t.uuid "live_stream_id"
+    t.float "start_time"
+    t.string "field_order"
+    t.string "sample_aspect_ratio"
+    t.integer "rotation"
+    t.integer "sample_rate"
+    t.string "codec_tag"
+    t.string "chroma"
+    t.integer "refs"
+    t.integer "has_b_frames"
+    t.boolean "comment", default: false, null: false
+    t.boolean "hearing_impaired", default: false, null: false
+    t.boolean "visual_impaired", default: false, null: false
     t.integer "dolby_vision_compatibility"
     t.index ["live_stream_id", "index"], name: "index_media_streams_on_live_stream_id_and_index", unique: true, where: "(live_stream_id IS NOT NULL)"
     t.index ["media_file_id", "index"], name: "index_media_streams_on_media_file_id_and_index", unique: true
@@ -663,14 +666,14 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_08_130200) do
   end
 
   create_table "mlb_settings", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
-    t.datetime "created_at", null: false
     t.uuid "household_id", null: false
-    t.string "last_test_message"
-    t.boolean "last_test_ok"
-    t.datetime "last_tested_at"
-    t.text "password", null: false
-    t.datetime "updated_at", null: false
     t.string "username", null: false
+    t.text "password", null: false
+    t.boolean "last_test_ok"
+    t.string "last_test_message"
+    t.datetime "last_tested_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
     t.index ["household_id"], name: "index_mlb_settings_on_household_id", unique: true
   end
 
@@ -705,10 +708,10 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_08_130200) do
     t.integer "tmdb_collection_id"
     t.string "tmdb_collection_name"
     t.integer "tmdb_id"
-    t.datetime "trailer_checked_at"
     t.datetime "updated_at", null: false
     t.float "vote_average"
     t.integer "year"
+    t.datetime "trailer_checked_at"
     t.string "normalized_title"
     t.index ["embedding"], name: "index_movies_on_embedding", opclass: :vector_cosine_ops, using: :hnsw
     t.index ["household_id", "imdb_id"], name: "index_movies_on_household_id_and_imdb_id"
@@ -722,11 +725,11 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_08_130200) do
   end
 
   create_table "nba_settings", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
-    t.datetime "created_at", null: false
     t.uuid "household_id", null: false
-    t.string "last_test_message"
     t.boolean "last_test_ok"
+    t.string "last_test_message"
     t.datetime "last_tested_at"
+    t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.index ["household_id"], name: "index_nba_settings_on_household_id", unique: true
   end
@@ -794,15 +797,9 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_08_130200) do
     t.datetime "heartbeat_at"
     t.integer "height"
     t.uuid "household_id", null: false
-    t.datetime "interrupted_at"
-    t.string "interruption"
-    t.integer "interruptions", default: 0, null: false
     t.uuid "media_file_id", null: false
-    t.datetime "needed_at"
     t.string "origin", default: "automatic", null: false
-    t.datetime "prioritized_at"
     t.float "progress", default: 0.0, null: false
-    t.string "reason"
     t.boolean "run_now", default: false, null: false
     t.bigint "size"
     t.datetime "started_at"
@@ -810,6 +807,12 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_08_130200) do
     t.boolean "tonemapped", default: false, null: false
     t.datetime "updated_at", null: false
     t.string "worker"
+    t.datetime "needed_at"
+    t.string "reason"
+    t.datetime "prioritized_at"
+    t.integer "interruptions", default: 0, null: false
+    t.datetime "interrupted_at"
+    t.string "interruption"
     t.index ["household_id"], name: "index_optimized_versions_on_household_id"
     t.index ["media_file_id"], name: "index_optimized_versions_on_media_file_id", unique: true
     t.index ["state", "needed_at"], name: "index_optimized_versions_on_state_and_needed_at"
@@ -834,18 +837,18 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_08_130200) do
   end
 
   create_table "playabilities", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
-    t.string "client_class", null: false
-    t.datetime "created_at", null: false
-    t.integer "failures", default: 0, null: false
-    t.string "format_signature", null: false
     t.uuid "household_id", null: false
-    t.datetime "last_failed_at"
-    t.string "last_failure_cause"
-    t.string "last_failure_class"
-    t.datetime "last_succeeded_at"
     t.uuid "media_file_id", null: false
+    t.string "format_signature", null: false
+    t.string "client_class", null: false
     t.string "rung", null: false
     t.integer "successes", default: 0, null: false
+    t.integer "failures", default: 0, null: false
+    t.datetime "last_succeeded_at"
+    t.datetime "last_failed_at"
+    t.string "last_failure_class"
+    t.string "last_failure_cause"
+    t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.string "version"
     t.index ["household_id", "format_signature", "client_class", "rung"], name: "index_playabilities_on_format"
@@ -863,26 +866,19 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_08_130200) do
   end
 
   create_table "playback_sessions", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
-    t.boolean "adaptive", default: false, null: false
     t.uuid "airing_id"
     t.integer "audio_stream_index"
     t.bigint "bytes_sent", default: 0, null: false
-    t.string "client_class"
     t.datetime "created_at", null: false
     t.jsonb "decision", default: {}, null: false
     t.uuid "device_id"
     t.string "device_name"
     t.datetime "ended_at"
-    t.datetime "failed_at"
-    t.string "failure_cause"
-    t.string "failure_class"
-    t.uuid "fallback_from_id"
     t.uuid "household_id", null: false
     t.float "joined_at_seconds"
     t.datetime "last_seen_at", null: false
     t.uuid "media_file_id"
     t.string "method", null: false
-    t.datetime "outcome_recorded_at"
     t.uuid "playable_id", null: false
     t.string "playable_type", null: false
     t.uuid "playlist_id"
@@ -890,17 +886,24 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_08_130200) do
     t.uuid "profile_id", null: false
     t.integer "run_start"
     t.datetime "run_started_at"
-    t.integer "segment_target_ms", default: 6000, null: false
     t.boolean "standby", default: false, null: false
-    t.float "start_position_seconds"
     t.datetime "started_at", null: false
     t.string "state", default: "active", null: false
-    t.string "trakt_scrobble"
-    t.datetime "trakt_scrobbled_at"
     t.string "transcode_error"
     t.uuid "transcode_node_id"
     t.datetime "updated_at", null: false
     t.uuid "user_id"
+    t.string "trakt_scrobble"
+    t.datetime "trakt_scrobbled_at"
+    t.boolean "adaptive", default: false, null: false
+    t.integer "segment_target_ms", default: 6000, null: false
+    t.uuid "fallback_from_id"
+    t.string "failure_class"
+    t.string "failure_cause"
+    t.datetime "failed_at"
+    t.string "client_class"
+    t.float "start_position_seconds"
+    t.datetime "outcome_recorded_at"
     t.index ["airing_id"], name: "index_playback_sessions_on_airing_id"
     t.index ["device_id"], name: "index_playback_sessions_on_device_id"
     t.index ["fallback_from_id"], name: "index_playback_sessions_on_fallback_from_id"
@@ -985,10 +988,10 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_08_130200) do
   end
 
   create_table "profile_exclusions", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
-    t.datetime "created_at", null: false
-    t.uuid "excludable_id", null: false
-    t.string "excludable_type", null: false
     t.uuid "profile_id", null: false
+    t.string "excludable_type", null: false
+    t.uuid "excludable_id", null: false
+    t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.index ["excludable_type", "excludable_id"], name: "index_profile_exclusions_on_excludable"
     t.index ["profile_id", "excludable_type", "excludable_id"], name: "index_profile_exclusions_uniqueness", unique: true
@@ -1017,7 +1020,6 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_08_130200) do
     t.boolean "allow_unrated", default: false, null: false
     t.boolean "always_skip_credits", default: false, null: false
     t.boolean "always_skip_intro", default: false, null: false
-    t.boolean "autoplay_videos", default: false, null: false
     t.string "avatar"
     t.string "color", default: "#e5a50a", null: false
     t.datetime "created_at", null: false
@@ -1034,11 +1036,12 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_08_130200) do
     t.datetime "pin_changed_at"
     t.string "pin_digest"
     t.integer "position", default: 0, null: false
-    t.jsonb "sidebar", default: {}, null: false
     t.jsonb "sponsorblock", default: {}, null: false
     t.integer "still_watching_after"
     t.integer "up_next_seconds"
     t.datetime "updated_at", null: false
+    t.jsonb "sidebar", default: {}, null: false
+    t.boolean "autoplay_videos", default: false, null: false
     t.index ["household_id", "name"], name: "index_profiles_on_household_id_and_name", unique: true
   end
 
@@ -1069,11 +1072,11 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_08_130200) do
   end
 
   create_table "show_folders", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
-    t.datetime "created_at", null: false
-    t.string "folder", null: false
     t.uuid "household_id", null: false
     t.uuid "library_id", null: false
     t.uuid "show_id", null: false
+    t.string "folder", null: false
+    t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.index ["household_id"], name: "index_show_folders_on_household_id"
     t.index ["library_id", "folder"], name: "index_show_folders_on_library_id_and_folder", unique: true
@@ -1122,11 +1125,11 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_08_130200) do
     t.string "status"
     t.string "title", null: false
     t.integer "tmdb_id"
-    t.datetime "trailer_checked_at"
     t.integer "tvdb_id"
     t.datetime "updated_at", null: false
     t.float "vote_average"
     t.integer "year"
+    t.datetime "trailer_checked_at"
     t.index ["embedding"], name: "index_shows_on_embedding", opclass: :vector_cosine_ops, using: :hnsw
     t.index ["household_id", "imdb_id"], name: "index_shows_on_household_id_and_imdb_id"
     t.index ["household_id", "tmdb_id"], name: "index_shows_on_household_id_and_tmdb_id"
@@ -1193,8 +1196,6 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_08_130200) do
     t.uuid "household_id", null: false
     t.string "last_error"
     t.datetime "last_scheduled_at"
-    t.uuid "live_stream_id"
-    t.integer "mlb_team_ids", default: [], null: false, array: true
     t.string "name", null: false
     t.integer "no_repeat_days", default: 3, null: false
     t.string "number", null: false
@@ -1203,6 +1204,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_08_130200) do
     t.datetime "scheduled_through"
     t.integer "snap_minutes", default: 0, null: false
     t.datetime "updated_at", null: false
+    t.uuid "live_stream_id"
+    t.integer "mlb_team_ids", default: [], null: false, array: true
     t.index ["household_id", "number"], name: "index_stations_on_household_id_and_number", unique: true
     t.index ["household_id", "number_major", "number_minor"], name: "idx_on_household_id_number_major_number_minor_26d2b7d8f8"
     t.index ["live_stream_id"], name: "index_stations_on_live_stream_id"
@@ -1237,52 +1240,52 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_08_130200) do
   end
 
   create_table "trakt_accounts", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
-    t.text "access_token"
-    t.datetime "created_at", null: false
-    t.text "device_code"
-    t.datetime "device_expires_at"
-    t.datetime "expires_at"
     t.uuid "household_id", null: false
+    t.uuid "profile_id", null: false
+    t.string "state", default: "pending", null: false
+    t.text "device_code"
+    t.string "user_code"
+    t.string "verification_url"
+    t.integer "poll_interval"
+    t.datetime "device_expires_at"
+    t.datetime "polled_at"
+    t.string "username"
+    t.text "access_token"
+    t.text "refresh_token"
+    t.datetime "expires_at"
+    t.datetime "linked_at"
+    t.datetime "last_synced_at"
     t.jsonb "last_activities", default: {}, null: false
+    t.jsonb "synced_keys", default: {}, null: false
     t.string "last_error"
     t.datetime "last_error_at"
-    t.datetime "last_synced_at"
-    t.datetime "linked_at"
-    t.integer "poll_interval"
-    t.datetime "polled_at"
-    t.uuid "profile_id", null: false
-    t.text "refresh_token"
-    t.string "state", default: "pending", null: false
-    t.jsonb "synced_keys", default: {}, null: false
+    t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
-    t.string "user_code"
-    t.string "username"
-    t.string "verification_url"
     t.index ["household_id"], name: "index_trakt_accounts_on_household_id"
     t.index ["profile_id"], name: "index_trakt_accounts_on_profile_id", unique: true
   end
 
   create_table "trakt_changes", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
-    t.string "action", null: false
-    t.integer "attempts", default: 0, null: false
-    t.datetime "created_at", null: false
-    t.uuid "item_id", null: false
-    t.string "item_type", null: false
-    t.string "last_error"
-    t.integer "rating"
     t.uuid "trakt_account_id", null: false
+    t.string "action", null: false
+    t.string "item_type", null: false
+    t.uuid "item_id", null: false
     t.datetime "watched_at"
+    t.integer "rating"
+    t.integer "attempts", default: 0, null: false
+    t.string "last_error"
+    t.datetime "created_at", null: false
     t.index ["trakt_account_id", "created_at"], name: "index_trakt_changes_on_trakt_account_id_and_created_at"
   end
 
   create_table "trakt_settings", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.uuid "household_id", null: false
     t.string "client_id", null: false
     t.text "client_secret", null: false
-    t.datetime "created_at", null: false
-    t.uuid "household_id", null: false
-    t.string "last_test_message"
-    t.boolean "last_test_ok"
     t.datetime "last_tested_at"
+    t.boolean "last_test_ok"
+    t.string "last_test_message"
+    t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.index ["household_id"], name: "index_trakt_settings_on_household_id", unique: true
   end
@@ -1292,7 +1295,6 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_08_130200) do
     t.datetime "created_at", null: false
     t.boolean "enabled", default: true, null: false
     t.string "encoder"
-    t.string "fog_pool"
     t.datetime "last_seen_at"
     t.integer "max_sessions", default: 2, null: false
     t.string "name", null: false
@@ -1300,28 +1302,29 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_08_130200) do
     t.string "token_digest", null: false
     t.string "token_prefix", null: false
     t.datetime "updated_at", null: false
-    t.index ["fog_pool"], name: "index_transcode_nodes_on_fog_pool", unique: true, where: "(fog_pool IS NOT NULL)"
+    t.string "pool"
+    t.index ["pool"], name: "index_transcode_nodes_on_pool", unique: true, where: "(pool IS NOT NULL)"
     t.index ["token_digest"], name: "index_transcode_nodes_on_token_digest", unique: true
   end
 
   create_table "transcode_runs", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
     t.jsonb "argv", default: [], null: false
     t.datetime "created_at", null: false
-    t.string "encoder"
     t.integer "exit_status"
-    t.string "failure"
     t.datetime "finished_at"
     t.text "log_tail"
     t.uuid "optimized_version_id"
     t.uuid "playback_session_id"
     t.float "progress_seconds"
-    t.integer "signal"
-    t.integer "start_gop"
     t.datetime "started_at"
     t.string "state", default: "pending", null: false
     t.uuid "transcode_node_id"
     t.datetime "updated_at", null: false
+    t.string "encoder"
+    t.integer "start_gop"
     t.integer "variant", default: 0, null: false
+    t.integer "signal"
+    t.string "failure"
     t.index ["created_at"], name: "index_transcode_runs_on_created_at"
     t.index ["failure"], name: "index_transcode_runs_on_failure", where: "(failure IS NOT NULL)"
     t.index ["optimized_version_id"], name: "index_transcode_runs_on_optimized_version_id"
@@ -1330,11 +1333,11 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_08_130200) do
   end
 
   create_table "transcoder_beats", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
-    t.boolean "busy", default: false, null: false
-    t.datetime "created_at", null: false
-    t.string "encoder", null: false
     t.string "host", null: false
+    t.string "encoder", null: false
+    t.boolean "busy", default: false, null: false
     t.datetime "seen_at", null: false
+    t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.index ["host"], name: "index_transcoder_beats_on_host", unique: true
   end
@@ -1386,6 +1389,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_08_130200) do
     t.string "role", default: "member", null: false
     t.datetime "updated_at", null: false
     t.string "visitor_home"
+    t.string "avatar_url"
     t.index ["email"], name: "index_users_on_email", unique: true
     t.index ["household_id"], name: "index_users_on_household_id"
   end
@@ -1395,23 +1399,23 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_08_130200) do
     t.jsonb "chapters", default: [], null: false
     t.datetime "created_at", null: false
     t.text "description"
-    t.datetime "embedded_at"
-    t.vector "embedding", limit: 512
     t.uuid "household_id", null: false
-    t.string "identity", default: "unchecked", null: false
     t.uuid "library_id", null: false
     t.string "locked_fields", default: [], null: false, array: true
     t.string "sort_title", null: false
     t.string "source", null: false
     t.datetime "sponsorblock_checked_at"
     t.string "tags", default: [], null: false, array: true
-    t.string "thumbnail_url"
     t.string "title", null: false
     t.datetime "updated_at", null: false
     t.date "upload_date"
     t.string "url"
-    t.jsonb "youtube_candidates", default: [], null: false
     t.string "youtube_id"
+    t.vector "embedding", limit: 512
+    t.datetime "embedded_at"
+    t.string "identity", default: "unchecked", null: false
+    t.jsonb "youtube_candidates", default: [], null: false
+    t.string "thumbnail_url"
     t.index ["channel_id", "identity"], name: "index_videos_on_channel_id_and_identity"
     t.index ["channel_id", "upload_date"], name: "index_videos_on_channel_id_and_upload_date"
     t.index ["embedding"], name: "index_videos_on_embedding", opclass: :vector_cosine_ops, using: :hnsw
@@ -1469,13 +1473,11 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_08_130200) do
 
   create_table "youtube_downloads", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
     t.integer "attempts", default: 0, null: false
-    t.boolean "by_hand", default: false, null: false
     t.bigint "bytes"
     t.uuid "channel_id", null: false
     t.datetime "created_at", null: false
     t.datetime "finished_at"
     t.uuid "household_id", null: false
-    t.boolean "kept", default: false, null: false
     t.string "last_error"
     t.string "path"
     t.string "reason"
@@ -1484,6 +1486,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_08_130200) do
     t.string "title"
     t.datetime "updated_at", null: false
     t.string "youtube_id", null: false
+    t.boolean "kept", default: false, null: false
+    t.boolean "by_hand", default: false, null: false
     t.index ["channel_id", "youtube_id"], name: "index_youtube_downloads_on_channel_id_and_youtube_id", unique: true
     t.index ["household_id", "state"], name: "index_youtube_downloads_on_household_id_and_state"
   end

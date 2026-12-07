@@ -18,10 +18,10 @@ export function Row({ title, children }: { title: string; children: ReactNode })
       <div className="flex items-center justify-between px-4 sm:px-6 lg:px-8">
         <h2 id={headingId} className="text-base font-semibold text-foreground">{title}</h2>
         <div className="hidden gap-1 md:flex">
-          <IconButton label={`Scroll ${title} back`} onClick={() => page(-1)}>
+          <IconButton label={`Scroll ${title} back`} tooltip="Scroll back" onClick={() => page(-1)}>
             <ChevronLeft className="h-4 w-4" aria-hidden />
           </IconButton>
-          <IconButton label={`Scroll ${title} forward`} onClick={() => page(1)}>
+          <IconButton label={`Scroll ${title} forward`} tooltip="Scroll forward" onClick={() => page(1)}>
             <ChevronRight className="h-4 w-4" aria-hidden />
           </IconButton>
         </div>

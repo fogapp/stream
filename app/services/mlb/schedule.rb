@@ -4,9 +4,8 @@
 module Mlb
   # MLB's own schedule (statsapi.mlb.com, public, no sign-in): the games of a
   # day with their teams, line score, broadcasts and pitchers, as Baseball
-  # shows them and a team's stream finds its game (PROPOSAL §7.8). A day with
-  # a game on is asked again every few seconds at most; any other, every few
-  # minutes.
+  # shows them and a team's stream finds its game (PROPOSAL §7.8), kept as
+  # Sports::LiveCache keeps a day.
   class Schedule
     extend T::Sig
     include UpstreamHttpClient
@@ -15,8 +14,6 @@ module Mlb
     HYDRATE = "team,linescore,broadcasts(all),probablePitcher,decisions,seriesStatus"
     # The major leagues.
     SPORT = 1
-    LIVE_KEEP = T.let(15.seconds, ActiveSupport::Duration)
-    KEEP = T.let(5.minutes, ActiveSupport::Duration)
 
     class Error < UpstreamHttpClient::Error; end
 
@@ -28,18 +25,14 @@ module Mlb
 
     # The day MLB calls today, where this server is.
     sig { returns(Date) }
-    def self.today = Time.current.in_time_zone(AppSetting.cached.zone).to_date
+    def self.today = Sports::LiveCache.today
 
     # Every game of the day, in MLB's order (by start).
     sig { params(date: Date).returns(T::Array[T::Hash[String, T.untyped]]) }
     def games(date)
-      key = "mlb/schedule/#{date.iso8601}"
-      cached = Rails.cache.read(key)
-      return cached if cached.is_a?(Array)
-
-      games = days(get("schedule", sportId: SPORT, date: date.iso8601, hydrate: HYDRATE)).flat_map { |day| Array(day["games"]) }
-      Rails.cache.write(key, games, expires_in: games.any? { |game| Game.live?(game) } ? LIVE_KEEP : KEEP)
-      games
+      Sports::LiveCache.fetch("mlb/schedule/#{date.iso8601}", shape: Array, live: ->(games) { games.any? { |game| Game.live?(game) } }) do
+        days(get("schedule", sportId: SPORT, date: date.iso8601, hydrate: HYDRATE)).flat_map { |day| Array(day["games"]) }
+      end
     end
 
     # One game, asked for now.

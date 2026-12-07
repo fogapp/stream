@@ -17,9 +17,9 @@ module Playback
       busy = PlaybackSession.unscoped.converting_now.group(:transcode_node_id).count
       load = ->(node) { busy.fetch(node.id, 0) }
       local_free = busy.fetch(nil, 0) < Encoders.cap
-      # A fog transcoder also needs room fog says its pool has: other apps
-      # share its machines.
-      candidates = TranscodeNode.online.to_a.select { |node| load.call(node) < node.max_sessions && node.fog_free("interactive").positive? }
+      # A pool's transcoder also needs room think says the pool has: other
+      # apps share its machines.
+      candidates = TranscodeNode.online.to_a.select { |node| load.call(node) < node.max_sessions && node.pool_free("interactive").positive? }
       hardware = candidates.select { |node| node.encoder_kind.hardware? }
       return nil if local_hardware && local_free
       return hardware.min_by(&load) if hardware.any?
@@ -39,16 +39,19 @@ module Playback
       ([ Encoders.max_height ] + heights).max || Encoders.max_height
     end
 
-    # An idle online node that encodes optimized versions, hardware first;
-    # nil when there's none and this machine should.
+    # An online node with room to encode another optimized version,
+    # hardware first; nil when there's none and this machine should.
     sig { returns(T.nilable(TranscodeNode)) }
     def self.node_for_optimize
-      # A worker optimizes only when idle; a fog transcoder when its pool
-      # has batch room, since fog stops batch work for a viewer by itself.
+      # A worker optimizes only when idle, one at a time. A pool's
+      # transcoder takes as many as all its batch room: think starts each
+      # when a machine is free, keeps the rest waiting, and stops batch
+      # work for a viewer by itself.
       idle = TranscodeNode.online.where(optimize: true).to_a.select do |node|
-        next node.fog_free("batch").positive? if node.fog?
+        encoding = node.transcode_runs.live.where.not(optimized_version_id: nil).count
+        next encoding < node.pool_capacity("batch") if node.pooled?
 
-        node.live_video_sessions.zero? && !node.transcode_runs.live.where.not(optimized_version_id: nil).exists?
+        node.live_video_sessions.zero? && encoding.zero?
       end
       hardware = idle.select { |node| node.encoder_kind.hardware? }
       return hardware.first if hardware.any?

@@ -20,18 +20,38 @@ module Viewing
     sig { params(show: Show, profile: Profile).returns(T.nilable(Pick)) }
     def self.for(show, profile) = for_shows([ show ], profile)[show.id]
 
+    # Only what choosing an episode reads, for every episode of every show:
+    # a long-running show is hundreds of rows, and only the picks are loaded
+    # whole.
+    PICKING = T.let(%i[id show_id season_number episode_number air_date].freeze, T::Array[Symbol])
+
     # The pick for each of several shows, in a fixed number of queries
-    # however many there are (Home's Next up row).
+    # however many there are (Home's Next up row), and however many
+    # episodes they have.
     sig { params(shows: T::Array[Show], profile: Profile).returns(T::Hash[String, T.nilable(Pick)]) }
     def self.for_shows(shows, profile)
+      return {} if shows.empty?
+
       by_id = shows.index_by(&:id)
-      episodes = Episode.where(show_id: by_id.keys, id: Catalog.readable_ids("Episode")).reorder(:season_number, :episode_number, :air_date).to_a
-      # Each already knows its show; asking again would be a query apiece.
-      episodes.each { |episode| episode.association(:show).target = by_id.fetch(episode.show_id) }
-      states = Catalog.watch_index(profile, episodes)
+      available = Episode.where(show_id: by_id.keys, id: Catalog.readable_ids("Episode"))
+      episodes = available.reorder(:season_number, :episode_number, :air_date).select(PICKING).to_a
+      states = WatchState.where(profile: profile, playable_type: "Episode", playable_id: available.select(:id)).index_by(&:playable_id)
       grouped = episodes.group_by(&:show_id)
-      shows.to_h { |show| [ show.id, pick(grouped.fetch(show.id, []), states) ] }
+      picks = shows.to_h { |show| [ show.id, pick(grouped.fetch(show.id, []), states) ] }
+      whole(picks, by_id)
     end
+
+    # The picks with their episodes loaded whole, each already knowing its
+    # show (asking again would be a query apiece).
+    sig { params(picks: T::Hash[String, T.nilable(Pick)], shows: T::Hash[String, Show]).returns(T::Hash[String, T.nilable(Pick)]) }
+    def self.whole(picks, shows)
+      loaded = Episode.where(id: picks.values.compact.map { |pick| pick.episode.id }).index_by(&:id)
+      loaded.each_value { |episode| episode.association(:show).target = shows.fetch(episode.show_id) }
+      picks.transform_values do |pick|
+        pick && Pick.new(episode: loaded.fetch(pick.episode.id), state: pick.state, started_show: pick.started_show)
+      end
+    end
+    private_class_method :whole
 
     # The pick among these episodes, in order, from this profile's states
     # (ShowProgress hands it every episode, file or not).

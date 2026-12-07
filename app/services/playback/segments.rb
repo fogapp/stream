@@ -19,6 +19,9 @@ module Playback
     # The transcoder gave up making it (transcode_error): no point asking
     # again. The player falls back a rung instead.
     class Failed < Unavailable; end
+    # Too many of this process's threads were waiting already (Waiters):
+    # asked again in a moment, with nothing gone wrong.
+    class Crowded < Unavailable; end
 
     WAIT = 20.0
     RESIGNAL_EVERY = 2.0
@@ -36,6 +39,13 @@ module Playback
       @variant = variant
       @gone = gone
       @plan = T.let(SegmentPlan.for(session), SegmentPlan)
+      # One deadline for each thing asked for (init, segment), set by its
+      # first wait: a segment of several GOPs waits on each in turn, and
+      # twenty seconds apiece would hold the thread past the player's own
+      # timeout.
+      @deadline = T.let(nil, T.nilable(Float))
+      # Whether the last wait was cut short for a crowded process (Waiters).
+      @crowded = T.let(false, T::Boolean)
     end
 
     # The master playlist when there's more than one version: the original
@@ -46,7 +56,7 @@ module Playback
       variants = Variants.for(session)
       return nil if variants.one?
 
-      lines = [ "#EXTM3U", "#EXT-X-VERSION:7", "#EXT-X-INDEPENDENT-SEGMENTS" ]
+      lines = [ "#EXTM3U", "#EXT-X-VERSION:7", "#EXT-X-INDEPENDENT-SEGMENTS", *start_tag(session) ]
       variants.each do |variant|
         attributes = [ "BANDWIDTH=#{variant.bandwidth}" ]
         attributes << "RESOLUTION=#{variant.resolution}" if variant.resolution
@@ -56,14 +66,23 @@ module Playback
       "#{lines.join("\n")}\n"
     end
 
-    sig { returns(SegmentPlan) }
-    attr_reader :plan
+    # Where the session starts, for a player that starts itself (Safari's
+    # own HLS, AVPlayer): without it, it asks for the first segment and
+    # moves to the resume point only once that's loaded — a transcoder
+    # started at 0 and then again where the viewer was. hls.js is handed
+    # its start and lets that win. Nothing for a start at the top.
+    sig { params(session: PlaybackSession).returns(T::Array[String]) }
+    def self.start_tag(session)
+      start = session.start_position_seconds.to_f
+      start.positive? ? [ format("#EXT-X-START:TIME-OFFSET=%.3f,PRECISE=YES", start) ] : []
+    end
 
     sig { returns(String) }
     def playlist
       lines = [
         "#EXTM3U", "#EXT-X-VERSION:7", "#EXT-X-TARGETDURATION:#{@plan.target_duration_seconds}",
-        "#EXT-X-PLAYLIST-TYPE:VOD", "#EXT-X-INDEPENDENT-SEGMENTS", "#EXT-X-MEDIA-SEQUENCE:0", '#EXT-X-MAP:URI="init.mp4"'
+        "#EXT-X-PLAYLIST-TYPE:VOD", "#EXT-X-INDEPENDENT-SEGMENTS", *self.class.start_tag(@session),
+        "#EXT-X-MEDIA-SEQUENCE:0", '#EXT-X-MAP:URI="init.mp4"'
       ]
       @plan.segments.each_with_index do |segment, index|
         lines << format("#EXTINF:%.3f,", segment.duration_ms / 1000.0) << "seg-#{index}.m4s"
@@ -73,6 +92,8 @@ module Playback
 
     sig { returns(Pathname) }
     def init
+      @deadline = nil
+      @crowded = false
       unless Cache.init_ready?(@session.id, @variant)
         # A smaller version is asked for mid-stream: start it where the viewer is.
         start_gop = if @variant.zero? then @session.run_start || @plan.segments.fetch(0).first_gop
@@ -90,6 +111,8 @@ module Playback
     # is (with 2 s segments, the usual case). More are joined into one.
     sig { params(index: Integer).returns(Pathname) }
     def segment(index)
+      @deadline = nil
+      @crowded = false
       segment = @plan.segments[index] || raise(Unavailable, "no segment #{index}")
       if segment.first_gop == segment.last_gop
         await_gop(segment.first_gop)
@@ -134,8 +157,19 @@ module Playback
     # (Readiness), rather than looking every 25 ms.
     sig { params(block: T.proc.returns(T::Boolean)).returns(T::Boolean) }
     def wait_until(&block)
+      return true if block.call
+
+      Waiters.hold(WAIT) do |allowed, crowded|
+        @crowded ||= crowded
+        wait_within(allowed, &block)
+      end
+    end
+
+    sig { params(allowed: Float, block: T.proc.returns(T::Boolean)).returns(T::Boolean) }
+    def wait_within(allowed, &block)
       started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-      deadline = started + WAIT
+      deadline = (@deadline ||= started + WAIT)
+      deadline = [ deadline, started + allowed ].min
       # An error is heeded only after a moment: one left by the run before is
       # cleared by the restart this request has just asked for (Supervisor),
       # and shouldn't fail it first.
@@ -159,10 +193,14 @@ module Playback
 
     # Why waiting is over: ffmpeg failed, or the session ended — changed
     # away from, or let go — so nothing will make what's asked for, and the
-    # thread is better spent on the channel changed to.
+    # thread is better spent on the channel changed to. Uncached: a wait asks
+    # again every CHECK_EVERY, and the request's query cache would answer
+    # from the first look until something cleared it.
     sig { params(errors: T::Boolean).returns(T.nilable(String)) }
     def failure(errors: true)
-      error, state = PlaybackSession.unscoped.where(id: @session.id).pick(:transcode_error, :state)
+      error, state = PlaybackSession.uncached do
+        PlaybackSession.unscoped.where(id: @session.id).pick(:transcode_error, :state)
+      end
       return "the session ended" unless state == PlaybackSession::State::Active.serialize
 
       errors ? error : nil
@@ -175,6 +213,7 @@ module Playback
       reason = failure
       return Ended.new(reason) if reason == "the session ended"
       return Failed.new(reason) if reason
+      return Crowded.new("busy: ask again in a moment") if @crowded
 
       Unavailable.new(otherwise)
     end

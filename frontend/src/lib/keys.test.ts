@@ -34,4 +34,16 @@ describe("notAShortcut", () => {
     body.dispatchEvent(event);
     expect(seen).toBe(false);
   });
+
+  it("leaves a letter typed in an open menu or popover to it", () => {
+    for (const [name, value] of [["role", "menu"], ["data-slot", "popover-content"]]) {
+      const container = document.createElement("div");
+      container.setAttribute(name, value);
+      const item = document.createElement("div");
+      container.append(item);
+      document.body.append(container);
+      expect(notAShortcut(key({ key: "k" }, item))).toBe(true);
+      container.remove();
+    }
+  });
 });

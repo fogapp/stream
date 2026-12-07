@@ -1,4 +1,5 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import { RotateCcw, SkipBack } from "lucide-react";
 import { ChannelBar } from "@/components/live/ChannelBar";
 import { PipPicker } from "@/components/pip/PipPicker";
@@ -10,21 +11,24 @@ import { useAutoHide } from "@/components/player/useAutoHide";
 import { usePlayerVolume } from "@/components/player/usePlayerVolume";
 import { useSeekBatch } from "@/components/player/useSeekBatch";
 import { usePlaybackTiming } from "@/components/player/timing";
+import { useSessionReporting, type PlayerEvent } from "@/components/player/useSessionReporting";
+import { useStallWatch } from "@/components/player/useStallWatch";
+import type { PlayFailure } from "@/components/player/failure";
+import { useLatest } from "@/hooks/useLatest";
 import { IconButton } from "@/components/ui/IconButton";
 import { cn } from "@/lib/cn";
 import { formatClock } from "@/lib/format";
 import { notAShortcut } from "@/lib/keys";
-import { clockTime, liveOffset, stuckAtEnd } from "@/lib/live";
+import { airingTitlePath, clockTime, liveOffset, stuckAtEnd } from "@/lib/live";
 import { liveHandoff } from "@/lib/liveHandoff";
 import { livePlace } from "@/lib/livePlace";
-import { beaconProgress, postEvents, postProgress } from "@/lib/playbackSession";
+import { postEvents } from "@/lib/playbackSession";
 import { toggleFullscreen as fullscreenToggle } from "@/lib/pip";
 import { useDocumentFullscreen } from "@/hooks/useDocumentFullscreen";
 import { useNow } from "@/hooks/useNow";
 import type { EndedVia } from "@/components/live/channelDeck";
 import type { Airing, PlaybackSessionInfo } from "@/types";
 
-const REPORT_EVERY_MS = 10_000;
 /** Within this many seconds of live counts as live. */
 const LIVE_SLACK = 8;
 /** How often the picture is checked for having stuck at the program's end. */
@@ -96,12 +100,17 @@ export const LivePlayer = memo(function LivePlayer({
 
   // What the viewer felt — a seek's wait, a stall — for the Playback
   // decisions page, as the main player reports them.
-  const note = useCallback(
-    (kind: "seek" | "stall", detail: Record<string, number | boolean>) => postEvents(session.events_url, [{ kind, position: video.currentTime, detail }]),
-    [video, session.events_url],
+  const note = useCallback((event: PlayerEvent) => postEvents(session.events_url, [event]), [session.events_url]);
+  usePlaybackTiming(video, null, (kind, position, detail) => (kind === "seek" ? note({ kind: "seek", position, detail: { ...detail } }) : undefined), true);
+  // A wait mid-program is noted as the main player notes it. There's no rung
+  // to fall to on a channel: one that never comes back is noted too, and the
+  // deck's own watchdog moves on at the program's end.
+  const stall = useStallWatch(
+    note,
+    useCallback((failure: PlayFailure) => note({ kind: "error", position: video.currentTime, detail: { message: failure.cause, failure: failure.failureClass } }), [note, video]),
   );
-  usePlaybackTiming(video, null, (kind, _position, detail) => (kind === "seek" ? note("seek", { ...detail }) : undefined), true);
 
+  const sourceKind = session.source.kind;
   const liveStart = live?.starts_at;
   const liveEnd = live?.ends_at;
   const span = useMemo(() => (liveStart && liveEnd ? { starts_at: liveStart, ends_at: liveEnd } : null), [liveStart, liveEnd]);
@@ -112,21 +121,33 @@ export const LivePlayer = memo(function LivePlayer({
   /** Where live is, in seconds into the file, at a moment on the server's clock. */
   const liveAt = useCallback((at: number) => base + (span ? liveOffset(span, at) : length), [base, span, length]);
 
-  const report = useCallback(
-    (ended = false) => {
-      if (!Number.isFinite(video.currentTime)) return;
-      // Behind live: where a reload of the page picks this channel up (livePlace).
-      if (live && span) {
-        const behindNow = base + liveOffset(span, Date.now() + skew) - video.currentTime;
-        if (behindNow > LIVE_SLACK) livePlace.save({ stationId: live.station_id, airingId: live.airing_id, position: video.currentTime, endsAt: live.ends_at });
-        else livePlace.clear(live.station_id);
-      }
-      const body = { position: video.currentTime, ended };
-      if (ended && beaconProgress(session.progress_url, body)) return;
-      void postProgress(session.progress_url, body);
+  // What the listeners below read when an event comes, without being added
+  // again when it changes (a new clock skew, the program's times).
+  const place = useLatest({ live, span, base, skew, liveEnd, partEnd, length });
+  // Behind live: where a reload of the page picks this channel up (livePlace).
+  const rememberPlace = useCallback(
+    (element: HTMLVideoElement) => {
+      const { live: now, span: times, base: start, skew: offset } = place.current;
+      if (!now || !times) return;
+      const behindNow = start + liveOffset(times, Date.now() + offset) - element.currentTime;
+      if (behindNow > LIVE_SLACK) livePlace.save({ stationId: now.station_id, airingId: now.airing_id, position: element.currentTime, endsAt: now.ends_at });
+      else livePlace.clear(now.station_id);
     },
-    [video, session.progress_url, live, span, base, skew],
+    [place],
   );
+  const videoRef = useMemo(() => ({ current: video }), [video]);
+  const noEvents = useCallback(() => undefined, []);
+  // Every ten seconds while playing, and as the page closes. Leaving the
+  // screen doesn't end the play: the channel deck owns the session, and
+  // keeps it for Last or lets it go itself.
+  const report = useSessionReporting({
+    video: videoRef,
+    url: session.progress_url,
+    playing,
+    flushEvents: noEvents,
+    beforeReport: rememberPlace,
+    leavingEnds: false,
+  });
 
   useEffect(() => {
     reveal();
@@ -138,20 +159,21 @@ export const LivePlayer = memo(function LivePlayer({
   const { position, seeking, seek } = useSeekBatch(useCallback(() => video, [video]));
 
   // The element belongs to the page; this listens to it while on screen.
-  const ended = useRef(onEnded);
-  ended.current = onEnded;
+  const ended = useLatest(onEnded);
   useEffect(() => {
     let finished = false;
     const finish = (via: EndedVia) => {
       if (finished) return;
       finished = true;
       report(true);
-      ended.current(Math.max((Date.now() + skew - Date.parse(liveEnd ?? new Date().toISOString())) / 1000, 0), via);
+      const { skew: offset, liveEnd: endsAt } = place.current;
+      ended.current(Math.max((Date.now() + offset - Date.parse(endsAt ?? new Date().toISOString())) / 1000, 0), via);
     };
     const onTime = () => {
       // The bar shows a seek that hasn't landed yet where it's going.
       if (!seeking()) playhead.set(video.currentTime);
       // A part ends partway through its file.
+      const { partEnd } = place.current;
       if (partEnd !== null && video.currentTime >= partEnd - 0.05) {
         video.pause();
         finish("part");
@@ -182,21 +204,17 @@ export const LivePlayer = memo(function LivePlayer({
         lastPosition = video.currentTime;
         movedAt = performance.now();
       }
-      const end = Math.min(partEnd ?? Infinity, base + length, Number.isFinite(video.duration) ? video.duration : Infinity);
+      const { partEnd, base: start, length: span } = place.current;
+      const end = Math.min(partEnd ?? Infinity, start + span, Number.isFinite(video.duration) ? video.duration : Infinity);
       if (stuckAtEnd({ position: video.currentTime, end, stuckMs: performance.now() - movedAt, paused: video.paused })) finish("watchdog");
     }, WATCHDOG_MS);
-    let stalledAt: number | null = null;
-    const onWaiting = () => {
-      if (!video.paused && !video.seeking) stalledAt = performance.now();
-    };
-    const onPlaying = () => {
-      const began = stalledAt;
-      stalledAt = null;
-      if (began !== null && performance.now() - began > 500) note("stall", { seconds: Math.round(performance.now() - began) / 1000 });
-    };
+    const onWaiting = () => stall.onWaiting(video);
+    const onPlaying = () => stall.onPlaying(video);
+    const onSeeking = () => stall.onSeeking(video);
+    const onSeeked = () => stall.onSeeked();
     const onError = () => {
-      if (session.source.kind === "hls" && !video.src) return;
-      setFailure("This browser couldn't play this program. The admin page Playback decisions has the details.");
+      if (sourceKind === "hls" && !video.src) return;
+      setFailure("This program couldn't be played here.");
     };
     video.addEventListener("timeupdate", onTime);
     video.addEventListener("play", onPlay);
@@ -205,6 +223,8 @@ export const LivePlayer = memo(function LivePlayer({
     video.addEventListener("error", onError);
     video.addEventListener("waiting", onWaiting);
     video.addEventListener("playing", onPlaying);
+    video.addEventListener("seeking", onSeeking);
+    video.addEventListener("seeked", onSeeked);
     setPlaying(!video.paused);
     return () => {
       window.clearInterval(watchdog);
@@ -215,24 +235,10 @@ export const LivePlayer = memo(function LivePlayer({
       video.removeEventListener("error", onError);
       video.removeEventListener("waiting", onWaiting);
       video.removeEventListener("playing", onPlaying);
+      video.removeEventListener("seeking", onSeeking);
+      video.removeEventListener("seeked", onSeeked);
     };
-  }, [video, reveal, showControls, report, note, skew, liveEnd, partEnd, base, length, session.source.kind, playhead, seeking]);
-
-  useEffect(() => {
-    if (!playing) return;
-    const timer = window.setInterval(() => report(), REPORT_EVERY_MS);
-    return () => window.clearInterval(timer);
-  }, [playing, report]);
-  // Closing the tab ends the play. Leaving the screen doesn't: the channel
-  // deck owns the session, and keeps it for Last or lets it go itself.
-  useEffect(() => {
-    const onHide = () => report(true);
-    window.addEventListener("pagehide", onHide);
-    return () => {
-      window.removeEventListener("pagehide", onHide);
-      report();
-    };
-  }, [report]);
+  }, [video, reveal, showControls, report, sourceKind, playhead, seeking, stall, place, ended]);
 
   /** Seek within the airing, never past live. */
   const seekTo = useCallback(
@@ -308,6 +314,7 @@ export const LivePlayer = memo(function LivePlayer({
   }, [keys, togglePlay, seekTo, position, restart, jumpToLive, toggleFullscreen, reveal, pickable, toggleMute]);
 
   const hidden = !controls && playing;
+  const titlePath = airing ? airingTitlePath(airing) : null;
 
   return (
     <div
@@ -332,7 +339,15 @@ export const LivePlayer = memo(function LivePlayer({
             <p className="mt-1 max-w-24 truncate text-xs uppercase tracking-wide text-muted">{live?.name}</p>
           </div>
           <div className="min-w-0 flex-1">
-            <p className="truncate text-lg font-semibold">{airing?.title ?? session.title}</p>
+            <p className="truncate text-lg font-semibold">
+              {titlePath ? (
+                <Link to={titlePath} className="hover:underline">
+                  {airing?.title}
+                </Link>
+              ) : (
+                (airing?.title ?? session.title)
+              )}
+            </p>
             <p className="truncate text-sm text-muted">
               {[airing?.subtitle ?? session.subtitle, airing?.content_rating, live ? `${clockTime(live.starts_at, timeZone, false)} – ${clockTime(live.ends_at, timeZone)}` : null]
                 .filter(Boolean)
@@ -360,10 +375,10 @@ export const LivePlayer = memo(function LivePlayer({
 
         <div className="flex items-center gap-1 sm:gap-2">
           <PlayPauseButton playing={playing} onToggle={togglePlay} />
-          <IconButton label="Rewind 10 seconds (j)" size="lg" onClick={() => seekTo(position() - 10)}>
+          <IconButton label="Rewind 10 seconds (j)" tooltip={false} size="lg" onClick={() => seekTo(position() - 10)}>
             <RotateCcw className="h-5 w-5" aria-hidden />
           </IconButton>
-          <IconButton label="Restart this program (Home)" size="lg" onClick={restart}>
+          <IconButton label="Restart this program (Home)" tooltip={false} size="lg" onClick={restart}>
             <SkipBack className="h-5 w-5" aria-hidden />
           </IconButton>
           <VolumeControl quiet={quiet} volume={volume} onToggleMute={toggleMute} onVolume={changeVolume} />

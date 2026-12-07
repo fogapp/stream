@@ -4,11 +4,13 @@
 module Playback
   # Encodes optimized versions (PROPOSAL §5.5) from inside the transcoder
   # process, because that's where the hardware encoder is and where live
-  # load is known. One at a time, niced, only in quiet hours (or when an
-  # admin said "now"), and it gives way the moment the machine doing it has
-  # to convert video for someone watching: the version goes back in the
-  # queue and starts over next time. An idle remote transcoder with a
-  # hardware encoder takes the work when there is one (Placement).
+  # load is known. Niced, only in quiet hours (or when an admin said "now"),
+  # and it gives way the moment the machine doing it has to convert video
+  # for someone watching: the version goes back in the queue and starts
+  # over next time. An idle remote transcoder with a hardware encoder takes
+  # the work when there is one (Placement), and one of think's pools as
+  # many at once as it has batch room; this machine encodes one at a time,
+  # and only while nothing is being encoded elsewhere.
   class Optimizer
     extend T::Sig
 
@@ -42,11 +44,15 @@ module Playback
       @profile = T.let(Encoders::Profile.local(encoder), Encoders::Profile)
       @worker = worker
       @log = log
-      @job = T.let(nil, T.nilable(Job))
+      @jobs = T.let([], T::Array[Job])
     end
 
+    # Every encode this transcoder is running, oldest first.
+    sig { returns(T::Array[Job]) }
+    attr_reader :jobs
+
     sig { returns(T.nilable(Job)) }
-    attr_reader :job
+    def job = @jobs.first
 
     # How long an encode of this file may take, in seconds.
     sig { params(file: MediaFile).returns(Float) }
@@ -62,9 +68,26 @@ module Playback
     sig { params(busy: T::Boolean).void }
     def tick(busy:)
       reclaim_stale
-      job = @job
-      return start_next(busy) if job.nil?
+      running = @jobs.size
+      @jobs.dup.each { |job| attend(job, busy) }
+      # What an encode that just ended left room for starts on the next
+      # tick, as a retry of it does.
+      start_more(busy) if @jobs.size == running
+    end
 
+    # The transcoder is shutting down: its encodes go back in the queue.
+    sig { void }
+    def stop
+      @jobs.dup.each { |job| interrupt(job, "the transcoder stopped") }
+    end
+
+    private
+
+    # How many encodes one tick starts at most: more than any pool takes.
+    STARTS = 64
+
+    sig { params(job: Job, busy: T::Boolean).void }
+    def attend(job, busy)
       exit = Runner.poll(job.handle)
       if exit.nil?
         reason = stop_reason(job, busy)
@@ -76,22 +99,23 @@ module Playback
       end
     end
 
-    # The transcoder is shutting down: the encode goes back in the queue.
-    sig { void }
-    def stop
-      job = @job
-      interrupt(job, "the transcoder stopped") if job
+    # Starts what there's room for: every transcoder with room takes one,
+    # a pool as many as its batch room, and this machine one when no
+    # transcoder has room and nothing else is being encoded.
+    sig { params(busy: T::Boolean).void }
+    def start_more(busy)
+      STARTS.times do
+        node = Placement.node_for_optimize
+        break if node.nil? && (busy || @jobs.any?)
+        break unless start_next(node)
+      end
     end
 
-    private
-
-    sig { params(busy: T::Boolean).void }
-    def start_next(busy)
-      node = Placement.node_for_optimize
-      return if node.nil? && busy
-
+    # false when nothing is waiting to be encoded.
+    sig { params(node: T.nilable(TranscodeNode)).returns(T::Boolean) }
+    def start_next(node)
       version = claim(node)
-      return if version.nil?
+      return false if version.nil?
 
       file = MediaFile.unscoped.includes(:media_streams).find_by(id: version.media_file_id)
       readable = file && file.state_enum == MediaFile::State::Probed && (node || File.file?(file.path))
@@ -101,7 +125,7 @@ module Playback
         version.update!(state: OptimizedVersion::State::Failed.serialize, worker: nil, error: message)
         run = file && analysis(file.id)
         run&.update!(status: AnalysisRun::Status::Failed.serialize, error: message, consecutive_failures: run.consecutive_failures + 1)
-        return
+        return true
       end
 
       FileUtils.mkdir_p(OptimizedVersion.root)
@@ -120,10 +144,11 @@ module Playback
           # Niced: a live session on the same CPU always wins.
           Runner.spawn_local([ "nice", "-n", "10", *args ], log: log_path(version.id))
         end
-      @job = Job.new(version_id: version.id, media_file_id: file.id, handle: handle, duration: file.duration_seconds.to_f,
+      @jobs << Job.new(version_id: version.id, media_file_id: file.id, handle: handle, duration: file.duration_seconds.to_f,
         started_at: Time.current, beat_at: Time.current, plan: plan, timeout: self.class.timeout_for(file))
       analysis(file.id)&.update!(status: AnalysisRun::Status::Running.serialize, started_at: Time.current)
       @log.call("optimizing #{file.filename} (#{plan.height}p#{plan.tonemap ? ', tone-mapped' : ''}) #{node ? "on #{node.name}" : "as ffmpeg #{handle.pid}"}")
+      true
     end
 
     # The next version to encode, taken so no other transcoder takes it, in
@@ -148,7 +173,12 @@ module Playback
       version = OptimizedVersion.unscoped.find_by(id: job.version_id)
       return "it was cancelled" if version.nil? || version.state_enum != OptimizedVersion::State::Encoding
       node_id = job.handle.node_id
-      busy = TranscodeNode.find_by(id: node_id)&.live_video_sessions.to_i.positive? if node_id
+      if node_id
+        # think makes room in a pool for someone watching by itself, and
+        # starts the encode over when there is some again.
+        node = TranscodeNode.find_by(id: node_id)
+        busy = !node.nil? && !node.pooled? && node.live_video_sessions.positive?
+      end
       return "someone started watching something that needs converting" if busy
       return "optimizing was paused" if !version.run_now && AppSetting.cached.optimize_paused
       return "quiet hours ended" if !version.run_now && !AppSetting.cached.quiet_hours?
@@ -170,7 +200,7 @@ module Playback
     def interrupt(job, reason)
       # Waited for: its partial output is deleted next.
       Runner.kill(job.handle, wait: true)
-      @job = nil
+      @jobs.delete(job)
       version = OptimizedVersion.unscoped.find_by(id: job.version_id)
       # Not a failure: it gets its attempt back and starts over next time.
       version.interrupted!(reason) if version && version.state_enum == OptimizedVersion::State::Encoding
@@ -182,7 +212,7 @@ module Playback
 
     sig { params(job: Job, exit: Runner::Exit).void }
     def finish(job, exit)
-      @job = nil
+      @jobs.delete(job)
       version = OptimizedVersion.unscoped.find_by(id: job.version_id)
       run = analysis(job.media_file_id)
       if version.nil?
@@ -215,8 +245,7 @@ module Playback
     sig { void }
     def reclaim_stale
       stale = OptimizedVersion.unscoped.where(state: OptimizedVersion::State::Encoding.serialize).where(heartbeat_at: ...STALE.ago)
-      job = @job
-      stale = stale.where.not(id: job.version_id) if job
+      stale = stale.where.not(id: @jobs.map(&:version_id)) if @jobs.any?
       stale.find_each { |version| version.interrupted!("#{version.worker || 'its transcoder'} stopped answering", refund: false) }
     end
 

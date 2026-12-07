@@ -1,4 +1,4 @@
-import type { PlayableKind } from "@/types";
+import { PLAYABLE_KINDS, type PlayableKind } from "@/types";
 
 /**
  * What this browser was last watching, per profile, so a reload (or coming
@@ -19,7 +19,6 @@ export interface LastWatched {
 }
 
 const PREFIX = "stream_last_watched:";
-const KINDS: readonly PlayableKind[] = ["movie", "episode", "extra", "video", "clip"];
 
 function key(profileId: string | null) {
   return `${PREFIX}${profileId ?? "default"}`;
@@ -29,7 +28,7 @@ export function loadLastWatched(profileId: string | null): LastWatched | null {
   try {
     const parsed = JSON.parse(localStorage.getItem(key(profileId)) ?? "null") as Partial<LastWatched> | null;
     if (!parsed || typeof parsed.id !== "string" || typeof parsed.title !== "string") return null;
-    if (!KINDS.includes(parsed.kind as PlayableKind)) return null;
+    if (!(PLAYABLE_KINDS as readonly string[]).includes(parsed.kind as string)) return null;
     return {
       kind: parsed.kind as PlayableKind,
       id: parsed.id,

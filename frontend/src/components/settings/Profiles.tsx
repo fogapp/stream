@@ -198,6 +198,7 @@ function ProfileForm({ profile, onDone, framed = true }: { profile: ProfileInfo 
             <IconButton
               key={choice}
               label={`Colour ${choice}`}
+              tooltip={false}
               aria-pressed={color === choice}
               onClick={() => setColor(choice)}
               className={color === choice ? "rounded-full p-0.5 ring-2 ring-foreground" : "rounded-full p-0.5"}

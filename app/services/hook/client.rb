@@ -57,6 +57,19 @@ module Hook
       send_json(:post, "/api/v1/wants", { media_kind: "movie", provider: provider, external_id: external_id })
     end
 
+    # A want as it stands now: `status`, `explain` (Hook's sentence for what
+    # it is waiting on), `movie`, and `active_grab` while it downloads:
+    # `progress` 0–100, `started_at`, and `eta_at`, when the download client
+    # expects it done.
+    sig { params(id: String).returns(T::Hash[String, T.untyped]) }
+    def want(id) = get("/api/v1/wants/#{checked(id, "That isn't one of Hook's wants")}")
+
+    # The show as Hook has it now: each episode's wants with their status
+    # and `active_grab` — the episode's own download, or the season pack it
+    # rides on.
+    sig { params(id: String).returns(T::Hash[String, T.untyped]) }
+    def show(id) = get("/api/v1/shows/#{checked(id)}")
+
     # Adds the show, or answers the one already there: every season with its
     # episodes and each episode's wants, and `following` once followed.
     sig { params(provider: String, external_id: String).returns(T::Hash[String, T.untyped]) }
@@ -93,9 +106,9 @@ module Hook
       @on_behalf_of.present? ? base.merge("Hook-On-Behalf-Of" => @on_behalf_of.to_s) : base
     end
 
-    sig { params(id: String).returns(String) }
-    def checked(id)
-      raise Error, "That isn't one of Hook's shows" unless ID.match?(id)
+    sig { params(id: String, otherwise: String).returns(String) }
+    def checked(id, otherwise = "That isn't one of Hook's shows")
+      raise Error, otherwise unless ID.match?(id)
 
       id
     end

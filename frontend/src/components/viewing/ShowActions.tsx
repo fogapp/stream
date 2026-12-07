@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ArrowLeft, Ban, Clapperboard, ImagePlus, Info, Pencil } from "lucide-react";
+import { ArrowLeft, Ban, Clapperboard, ImagePlus, Info, Pencil, RefreshCw } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
+import { useRefreshFromTmdb } from "@/hooks/useRefreshFromTmdb";
 import { ActionMenu, ActionMenuItem, ActionMenuSeparator } from "@/components/ui/ActionMenu";
-import { ArtworkPickerDialog } from "@/components/viewing/ArtworkPicker";
+import { ArtworkPickerDialog } from "@/components/viewing/lazyEditors";
 import { useHideFromProfile } from "@/components/viewing/HideFromProfile";
 import { ShowInfoDialog } from "@/components/viewing/ShowInfo";
 import { TrailerDialog } from "@/components/viewing/TrailerButton";
@@ -22,6 +23,7 @@ export function ShowActions({ show, editing, onEdit }: { show: ShowDetail; editi
   const admin = user?.role === "admin";
   // Off this page first: it's one the profile can no longer open.
   const hiding = useHideFromProfile({ kind: "show", id: show.id, title: show.title }, () => navigate("/", { replace: true }));
+  const refreshFromTmdb = useRefreshFromTmdb();
   const [opened, setOpened] = useState<Opened | null>(null);
   const [confirmingHide, setConfirmingHide] = useState(false);
   const trailer = show.trailer;
@@ -41,7 +43,7 @@ export function ShowActions({ show, editing, onEdit }: { show: ShowDetail; editi
         {(close) =>
           confirmingHide && hiding ? (
             <>
-              <ActionMenuItem icon={<ArrowLeft className="h-4 w-4" aria-hidden />} onSelect={() => setConfirmingHide(false)} autoFocus>
+              <ActionMenuItem icon={<ArrowLeft className="h-4 w-4" aria-hidden />} onSelect={() => setConfirmingHide(false)} keepOpen autoFocus>
                 Back
               </ActionMenuItem>
               <ActionMenuSeparator label={`Hide from ${hiding.profileName} everywhere?`} />
@@ -79,6 +81,17 @@ export function ShowActions({ show, editing, onEdit }: { show: ShowDetail; editi
                   <ActionMenuItem icon={<ImagePlus className="h-4 w-4" aria-hidden />} onSelect={() => open("artwork", close)}>
                     Change pictures
                   </ActionMenuItem>
+                  {refreshFromTmdb ? (
+                    <ActionMenuItem
+                      icon={<RefreshCw className="h-4 w-4" aria-hidden />}
+                      onSelect={() => {
+                        close();
+                        refreshFromTmdb({ kind: "show", id: show.id }, show.title);
+                      }}
+                    >
+                      Refresh from TMDB
+                    </ActionMenuItem>
+                  ) : null}
                   <ActionMenuItem icon={<Info className="h-4 w-4" aria-hidden />} onSelect={() => open("info", close)}>
                     Info
                   </ActionMenuItem>
@@ -87,7 +100,7 @@ export function ShowActions({ show, editing, onEdit }: { show: ShowDetail; editi
               {hiding ? (
                 <>
                   {trailer || admin ? <ActionMenuSeparator /> : null}
-                  <ActionMenuItem icon={<Ban className="h-4 w-4" aria-hidden />} onSelect={() => setConfirmingHide(true)}>
+                  <ActionMenuItem icon={<Ban className="h-4 w-4" aria-hidden />} onSelect={() => setConfirmingHide(true)} keepOpen>
                     Hide from me…
                   </ActionMenuItem>
                 </>

@@ -29,7 +29,7 @@ const READY_NEXT_S = 30;
 /** How early the next program may start rather than a slate: the server's FOLLOWING_EARLY. */
 const FOLLOWING_EARLY_MS = 5_000;
 
-export type SlotState = "tuning" | "ready" | "gap" | "unavailable" | "failed";
+type SlotState = "tuning" | "ready" | "gap" | "unavailable" | "failed";
 /** A channel's two video elements: the one on screen, and the next program readying behind it. */
 export type VideoKey = "a" | "b";
 /** What noticed a program's end (PlaybackEvent `transition`). */

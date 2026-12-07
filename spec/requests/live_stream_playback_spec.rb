@@ -138,6 +138,17 @@ RSpec.describe "Live stream playback", type: :request do
     expect(response.body).to eq("Nothing answered at rtsps://192.168.1.1:7441")
   end
 
+  it "asks the player to come back in a moment when too many threads here are waiting already" do
+    allow(Playback::Signal).to receive(:relay)
+    stub_const("Playback::Waiters::LIMIT", 0)
+    stub_const("Playback::Waiters::CROWDED_WAIT", 0.2)
+    play
+
+    get json.dig("source", "url")
+    expect(response).to have_http_status(:service_unavailable)
+    expect(response.headers["Retry-After"]).to eq("1")
+  end
+
   it "keeps the session open without watch state, and tells the player how the relay is going" do
     allow(Playback::Signal).to receive(:relay)
     play

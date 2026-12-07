@@ -9,6 +9,16 @@ async function openTvShows(page: Page) {
   await expect(page.getByRole("heading", { name: "TV Shows", level: 1 })).toBeVisible();
 }
 
+// The YouTube feed opens on what's unwatched, and other specs (player, live,
+// the autoplay ones here) play The dishwasher, revisited: a spec that finds
+// it in the feed puts its channel back to unwatched first, whatever ran before.
+async function dishwasherUnwatched(page: Page, token: string) {
+  const headers = { Authorization: `Bearer ${token}` };
+  const all = (await (await page.request.get("/api/v1/channels", { headers })).json()) as { id: string; title: string }[];
+  const channel = all.find((each) => each.title === "Technology Connections")!;
+  expect((await page.request.post(`/api/v1/channels/${channel.id}/watched`, { headers, data: { watched: false } })).status()).toBe(204);
+}
+
 // The viewing surface over the seeded media library (lib/tasks/e2e.rake):
 // real files, read by the real scanner and prober, titled from their names.
 
@@ -52,7 +62,7 @@ test("⌘K searches titles and people, forgiving typos, and goes to pages", asyn
   await page.goto("/");
   await expect(page.getByRole("navigation")).toBeVisible();
   await page.keyboard.press("ControlOrMeta+k");
-  const palette = page.getByRole("dialog", { name: "Search and go" });
+  const palette = page.getByRole("dialog", { name: /Search titles/ });
   const input = palette.getByRole("combobox");
   await expect(input).toBeFocused();
 
@@ -304,7 +314,8 @@ test.describe("a profile that autoplays videos", () => {
   });
 });
 
-test("Stop ends playback outright, wherever the player is", async ({ page }) => {
+test("Stop ends playback outright, wherever the player is", async ({ page, session }) => {
+  await dishwasherUnwatched(page, session.token);
   const loop = () =>
     page.locator("video").evaluate((element: HTMLVideoElement) => {
       element.loop = true;
@@ -547,7 +558,8 @@ test("a channel's video has a watch page whose timestamps play from there", asyn
   await expect(page.getByRole("heading", { name: "The dishwasher, revisited" })).toBeVisible();
 });
 
-test("a video plays in its page, at the size chosen, and carries on in the corner", async ({ page }) => {
+test("a video plays in its page, at the size chosen, and carries on in the corner", async ({ page, session }) => {
+  await dishwasherUnwatched(page, session.token);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
   await page.getByRole("navigation").getByRole("link", { name: "YouTube" }).click();
@@ -622,7 +634,8 @@ test("a video plays in its page, at the size chosen, and carries on in the corne
   expect(await video.evaluate((element: HTMLVideoElement) => element.currentTime)).toBeGreaterThan(0);
 });
 
-test("the YouTube library lists its channels beside a feed that one of them narrows", async ({ page }) => {
+test("the YouTube library lists its channels beside a feed that one of them narrows", async ({ page, session }) => {
+  await dishwasherUnwatched(page, session.token);
   await page.goto("/");
   await page.getByRole("navigation").getByRole("link", { name: "YouTube" }).click();
   const channels = page.getByRole("complementary", { name: "Channels" });
@@ -738,6 +751,8 @@ test("a channels library marks a channel's videos watched from its header, and o
   const row = channels.getByRole("listitem").filter({ has: page.getByRole("link", { name: /Cleaning Science/ }) });
   await row.getByRole("link", { name: /Cleaning Science/ }).click();
   const feed = page.getByRole("region", { name: "Cleaning Science" });
+  // The feed opens on what's unwatched, where a card marked watched leaves: All keeps it to mark back.
+  await feed.getByRole("radio", { name: "All", exact: true }).click();
 
   // One card: its dot goes, and the same button takes it back.
   const title = (await feed.getByRole("link", { name: /^Unwatched/ }).first().innerText()).trim();
@@ -890,11 +905,13 @@ test("home videos filter by who's in them, and search finds them by place", asyn
 
 test("a library grid loads its next page as it scrolls to the end", async ({ page }) => {
   // A library bigger than a page: 120 on the first, five more on the second.
-  const pages: string[] = [];
+  // Which pages were asked for, each once: the dev server's Strict Mode
+  // mounts the grid twice, and the first mount's request is cancelled and asked again.
+  const pages = new Set<string>();
   await page.route(/\/api\/v1\/movies\?/, async (route) => {
     const url = new URL(route.request().url());
     const number = Number(url.searchParams.get("page"));
-    pages.push(String(number));
+    pages.add(String(number));
     const count = number === 1 ? 120 : number === 2 ? 5 : 0;
     const offset = (number - 1) * 120;
     await route.fulfill({
@@ -907,11 +924,11 @@ test("a library grid loads its next page as it scrolls to the end", async ({ pag
   await page.goto("/");
   await page.getByRole("navigation").getByRole("link", { name: "Movies" }).click();
   await expect(page.getByRole("link", { name: /\bFilm 120\b/ })).toBeVisible();
-  expect(pages).toEqual(["1"]);
+  expect([...pages]).toEqual(["1"]);
 
   await page.getByRole("link", { name: /\bFilm 120\b/ }).scrollIntoViewIfNeeded();
   await expect(page.getByRole("link", { name: /\bFilm 125\b/ })).toBeAttached();
-  expect(pages).toEqual(["1", "2"]);
+  expect([...pages]).toEqual(["1", "2"]);
   await expect(page.getByRole("button", { name: "Show more" })).toHaveCount(0);
 });
 
@@ -1019,7 +1036,8 @@ test("a card's … menu marks a whole show watched, or just one episode", async 
   // Every episode is watched now; unmarking one leaves the rest.
   await poster.click();
   await expect(page.getByRole("button", { name: "Mark unwatched" })).toHaveCount(2);
-  await page.getByRole("button", { name: "More for S01E01" }).click();
+  // From the keyboard, the menu opens on its first command.
+  await page.getByRole("button", { name: "More for S01E01" }).press("Enter");
   await expect(page.getByRole("menuitem", { name: "Play", exact: true })).toBeFocused();
   await page.getByRole("menuitem", { name: "Mark as unwatched" }).click();
   await expect(page.getByRole("button", { name: "Mark watched" })).toHaveCount(1);

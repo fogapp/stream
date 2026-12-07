@@ -182,9 +182,35 @@ interface DecodingQuery {
  * Asks mediaCapabilities, in the background, what a codec string's yes
  * doesn't say: whether 2160p60 decodes smoothly, and whether HDR is shown
  * as HDR (Firefox matches an HDR screen and shows PQ washed out). Answers
- * land in the next profile; the first press of Play doesn't wait for them.
+ * land in the next profile. Asked once: every caller shares the one ask.
  */
-export async function primeCapabilities(): Promise<void> {
+let priming: Promise<void> | null = null;
+export function primeCapabilities(): Promise<void> {
+  priming ??= measureCapabilities();
+  return priming;
+}
+
+/**
+ * The profile's measured answers, waited for a little (a session asked for
+ * before the idle warm-up got to them: a link opened cold, a remote's play
+ * on this screen), so the server doesn't decide — and remember for this
+ * device — from a profile without them. Never more than `ms`: a browser
+ * slow to answer plays on what it claims.
+ */
+export function capabilitiesSettled(ms: number): Promise<void> {
+  if (measured.hdr !== null) return Promise.resolve();
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    void primeCapabilities()
+      .catch(() => undefined)
+      .then(() => {
+        clearTimeout(timer);
+        resolve();
+      });
+  });
+}
+
+async function measureCapabilities(): Promise<void> {
   const capabilities = (navigator as Navigator & { mediaCapabilities?: MediaCapabilities }).mediaCapabilities;
   if (!capabilities?.decodingInfo) return;
   const type = mediaSource() ? "media-source" : "file";
@@ -206,21 +232,25 @@ export async function primeCapabilities(): Promise<void> {
       return false;
     }
   };
-  const smooth: Record<string, number> = {};
   const codecs: DecodingQuery[] = [
     { codec: "h264", contentType: 'video/mp4; codecs="avc1.640033"' },
     { codec: "hevc", contentType: 'video/mp4; codecs="hvc1.1.6.L153.90"' },
     { codec: "av1", contentType: 'video/mp4; codecs="av01.0.12M.08"' },
     { codec: "vp9", contentType: 'video/mp4; codecs="vp09.00.51.08"' },
   ];
-  for (const query of codecs) {
-    if (!(await ask(query, 2160)) && (await ask(query, 1080))) smooth[query.codec] = 1080;
-  }
-  const hdr: string[] = [];
-  if (await ask({ codec: "hevc", contentType: 'video/mp4; codecs="hvc1.2.4.L153.90"', hdr: "pq" }, 2160)) hdr.push("hdr10");
-  if (await ask({ codec: "hevc", contentType: 'video/mp4; codecs="hvc1.2.4.L153.90"', hdr: "hlg" }, 2160)) hdr.push("hlg");
+  // Every question at once: each is independent, and a cold play may be waiting.
+  const [ceilings, pq, hlg] = await Promise.all([
+    Promise.all(codecs.map(async (query) => ((await ask(query, 2160)) ? null : (await ask(query, 1080)) ? 1080 : null))),
+    ask({ codec: "hevc", contentType: 'video/mp4; codecs="hvc1.2.4.L153.90"', hdr: "pq" }, 2160),
+    ask({ codec: "hevc", contentType: 'video/mp4; codecs="hvc1.2.4.L153.90"', hdr: "hlg" }, 2160),
+  ]);
+  const smooth: Record<string, number> = {};
+  codecs.forEach((query, index) => {
+    const ceiling = ceilings[index];
+    if (ceiling) smooth[query.codec] = ceiling;
+  });
   measured.smooth = smooth;
-  measured.hdr = hdr;
+  measured.hdr = [...(pq ? ["hdr10"] : []), ...(hlg ? ["hlg"] : [])];
   cached = null;
 }
 

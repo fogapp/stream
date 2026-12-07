@@ -58,22 +58,37 @@ test("sidebar items can be moved, hidden, brought back and scanned", async ({ pa
   }
 });
 
-// The desktop sidebar folds to a rail of icons, and this browser remembers it.
+// The desktop sidebar folds to a rail of icons, and this browser remembers
+// it. Folded, Stream's mark still goes home and the expand button waits
+// under it; the line between sidebar and page folds and opens it too.
 test("the sidebar collapses to icons and stays collapsed", async ({ page }) => {
   await page.goto("/");
-  const aside = page.getByRole("complementary", { name: "Navigation" });
-  const nav = page.getByRole("navigation");
+  const sidebar = page.locator('[data-slot="sidebar-container"]');
+  const nav = page.getByRole("navigation", { name: "Navigation" });
   await expect(nav.getByRole("link", { name: "Movies" })).toBeVisible();
 
   await page.getByRole("button", { name: "Collapse sidebar" }).click();
-  await expect.poll(async () => (await aside.boundingBox())?.width).toBe(64);
-  // Still a named link, just no "…" and no visible label.
-  await expect(nav.getByRole("link", { name: "Movies" })).toHaveAttribute("title", "Movies");
+  await expect.poll(async () => (await sidebar.boundingBox())?.width).toBe(48);
+  // Still a named link (its label is a tooltip now), just no "…".
+  await expect(nav.getByRole("link", { name: "Movies" })).toBeVisible();
   await expect(nav.getByRole("button", { name: "More for Movies" })).toHaveCount(0);
 
   await page.reload();
-  await expect(page.getByRole("button", { name: "Expand sidebar" })).toBeVisible();
-  await page.getByRole("button", { name: "Expand sidebar" }).click();
+  const brand = page.locator('[data-fog="sidebar-brand"]');
+  await expect(brand.getByRole("link", { name: "Stream" })).toHaveAttribute("href", "/");
+  const expand = page.getByRole("button", { name: "Expand sidebar" });
+  await page.mouse.move(600, 400);
+  await expect(expand).toHaveCSS("opacity", "0");
+  await brand.hover();
+  await expect(expand).toHaveCSS("opacity", "1");
+  await expand.click();
   await expect(nav.getByRole("button", { name: "More for Movies" })).toHaveCount(1);
-  await expect.poll(async () => (await aside.boundingBox())?.width).toBe(240);
+  await expect.poll(async () => (await sidebar.boundingBox())?.width).toBe(240);
+
+  // The edge: a click on the line between the sidebar and the page.
+  const edge = page.locator('[data-fog="sidebar-edge"]');
+  await edge.click();
+  await expect.poll(async () => (await sidebar.boundingBox())?.width).toBe(48);
+  await edge.click();
+  await expect.poll(async () => (await sidebar.boundingBox())?.width).toBe(240);
 });

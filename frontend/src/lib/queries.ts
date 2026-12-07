@@ -1,4 +1,4 @@
-import { queryOptions } from "@tanstack/react-query";
+import { queryOptions, type QueryClient } from "@tanstack/react-query";
 import { api } from "@/api/client";
 import { refreshEvery as baseballRefreshEvery } from "@/lib/baseball";
 import { keys } from "@/lib/queryKeys";
@@ -11,10 +11,12 @@ import type {
   HookAvailability,
   Library,
   LiveStream,
+  MovieDetail,
   PlaylistCard,
   ProfileInfo,
   SearchResults,
   SeasonDetail,
+  ShowDetail,
   Station,
   VideoDetail,
 } from "@/types";
@@ -77,8 +79,44 @@ export const liveStreamsQuery = (libraryId: string) =>
  * Not reference data, so no staleTime beyond the client's default.
  */
 
+/** Every camera and web stream this profile may watch (PROPOSAL §7.8): Picture in picture's picker. */
+export const allLiveStreamsQuery = () =>
+  queryOptions({ queryKey: keys.liveStreams.list(), queryFn: ({ signal }) => api.get<LiveStream[]>("/live_streams", { signal }) });
+
 /** The home screen's rows: Home, the TV's home, and Picture in picture's picker. */
 export const homeHubsQuery = () => queryOptions({ queryKey: keys.home.hubs(), queryFn: ({ signal }) => api.get<HomeHubs>("/home", { signal }) });
+
+/** A film's page: its detail page and the TV's title page. */
+export const movieQuery = (id: string) =>
+  queryOptions({ queryKey: keys.movies.detail(id), queryFn: ({ signal }) => api.get<MovieDetail>(`/movies/${id}`, { signal }) });
+
+/** A show's page: its detail page and the TV's title page. */
+export const showQuery = (id: string) =>
+  queryOptions({ queryKey: keys.shows.detail(id), queryFn: ({ signal }) => api.get<ShowDetail>(`/shows/${id}`, { signal }) });
+
+/**
+ * The season a show's page opens on when none is asked for: its first
+ * regular season with something in it, else the specials.
+ */
+export function defaultSeason(show: Pick<ShowDetail, "seasons">): number | undefined {
+  const seasons = show.seasons.filter((season) => season.available_count > 0);
+  return (seasons.find((season) => season.season_number > 0) ?? seasons[0])?.season_number;
+}
+
+/**
+ * Asks ahead for what a title's page will show, so opening it is a cache
+ * hit: a film's detail; a show's detail and then the season it opens on
+ * (the one named, else its default) — the show page's two requests made
+ * before it's opened rather than one after the other once it is. Anything
+ * fetched within the client's staleTime isn't asked for again.
+ */
+export async function prefetchTitle(queryClient: QueryClient, kind: "movie" | "show", id: string, season?: number | null) {
+  if (kind === "movie") return queryClient.prefetchQuery(movieQuery(id));
+  if (season != null) void queryClient.prefetchQuery(seasonQuery(id, season));
+  const show = await queryClient.fetchQuery(showQuery(id)).catch(() => null);
+  const opens = season ?? (show && defaultSeason(show));
+  if (opens != null && opens !== season) await queryClient.prefetchQuery(seasonQuery(id, opens));
+}
 
 /** One season's episodes: the show page, the TV's title page, Shuffle, the player's panel. */
 export const seasonQuery = (showId: string, number: number) =>

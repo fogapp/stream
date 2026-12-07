@@ -267,7 +267,17 @@ final class PlayerModel {
 
     /// The chapter a moment falls in.
     func chapter(at seconds: Double) -> PlaybackSession.Chapter? {
-        session.chapters?.first { seconds >= $0.start && seconds < $0.end }
+        Self.chapter(in: session.chapters ?? [], at: seconds)
+    }
+
+    /// The chapter a moment falls in; one with no end (YouTube left the
+    /// last open) runs to the end of the video.
+    nonisolated static func chapter(in chapters: [PlaybackSession.Chapter], at seconds: Double) -> PlaybackSession.Chapter? {
+        chapters.first { chapter in
+            guard seconds >= chapter.start else { return false }
+            guard let end = chapter.end else { return true }
+            return seconds < end
+        }
     }
 
     // MARK: Subtitles

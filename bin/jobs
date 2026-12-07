@@ -1,5 +1,9 @@
 #!/usr/bin/env ruby
 
+# Web keeps idle connections warm for page loads (config/database.yml); a
+# worker has no page to load, so its idle ones close after a minute.
+ENV["DB_IDLE_TIMEOUT"] ||= "60"
+
 require_relative "../config/environment"
 require "solid_queue/cli"
 

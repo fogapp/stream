@@ -16,7 +16,8 @@ Every way in, what each one can do, and how it is authenticated.
 | Remote transcoders | `/api/v1/transcoder/*`, `/media/n/<token>/source` | A node token; a signed run token for the source | `bin/stream-transcode-worker` |
 | Artwork, stills, trailers | `/artwork/…`, `/trailers/…` | A signature in the path | `<img>` and `<video>` elements |
 | Sonarr/Radarr webhooks | `/hooks/arr/<token>` | The webhook's token in the path | Sonarr, Radarr |
-| fog contracts | `/fog/*` | `FOG_API_TOKEN` injected by fog; `/fog/compute/runs/<token>` a signed run token | fog itself |
+| fog contracts | `/fog/*` | `FOG_API_TOKEN` injected by fog | fog itself |
+| think's machines | `/think/transcode/runs/<token>/…` | A signed run token in the path, good while the run is live | A machine in one of think's pools |
 | Health | `/up` | None | Load balancers, fog's swap gate |
 | Webhook | outbound | None | Anything that accepts a JSON POST |
 | ntfy | outbound | None | An ntfy server on the fleet network |

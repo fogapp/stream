@@ -4,6 +4,8 @@
 require "rails_helper"
 
 RSpec.describe "Catalog", type: :request do
+  include ActiveSupport::Testing::TimeHelpers
+
   let(:household) { create_household }
   let(:user) { create_user(household: household) }
   let(:headers) { auth_headers(user) }
@@ -340,6 +342,52 @@ RSpec.describe "Catalog", type: :request do
       Playback::Progress.mark(profile, next_up, watched: true)
       get "/api/v1/home", headers: headers
       expect(json["hubs"].find { |hub| hub["key"] == "next_up" }["items"].map { |c| c["code"] }).to eq([ "S01E03" ])
+    end
+
+    it "keeps the page while nothing it shows changes, and builds it again the moment something does" do
+      movie("Heat")
+      show = show_with("Severance", [ [ 1, 1 ], [ 1, 2 ] ])
+      get "/api/v1/home", headers: headers
+
+      hit = count_queries { get "/api/v1/home", headers: headers }.size
+      expect(hit).to be <= 10
+      expect(json["hubs"].map { |hub| hub["key"] }).not_to include("next_up")
+
+      watched(show.episodes.first)
+      get "/api/v1/home", headers: headers
+      expect(json["hubs"].find { |hub| hub["key"] == "next_up" }["items"].map { |c| c["code"] }).to eq([ "S01E02" ])
+
+      Playback::Progress.mark(profile, show.episodes.first, watched: false)
+      get "/api/v1/home", headers: headers
+      expect(json["hubs"].map { |hub| hub["key"] }).not_to include("next_up")
+
+      travel Viewing::Catalog::VERSION_FRESH_FOR + 1.second
+      movie("Ronin")
+      get "/api/v1/home", headers: headers
+      movies = json["hubs"].find { |hub| hub["title"] == "Recently added in Movies" }
+      expect(movies["items"].map { |c| c["title"] }).to eq(%w[Ronin Heat])
+    end
+
+    it "builds the page again when the profile unsubscribes, though nothing new was written" do
+      youtube = create_library(household: household, roots: build_root, kind: "channels", name: "YouTube")
+      channel = Channel.create!(household: household, library: youtube, folder: "Chan", title: "Chan")
+      subscription = ChannelSubscription.create!(profile: profile, channel: channel)
+      get "/api/v1/home", headers: headers
+      key = Viewing::Home.cache_key(profile)
+
+      subscription.destroy!
+
+      expect(Viewing::Home.cache_key(profile)).not_to eq(key)
+    end
+
+    it "keeps an untitled episode's line to its code" do
+      show = show_with("Severance", [ [ 1, 1 ], [ 1, 2 ] ])
+      show.episodes.find_by(episode_number: 2).update!(title: nil)
+      watched(show.episodes.first)
+
+      get "/api/v1/home", headers: headers
+
+      expect(json["heroes"].find { |hero| hero["title"] == "Severance" }["subtitle"]).to eq("S01E02")
     end
   end
 

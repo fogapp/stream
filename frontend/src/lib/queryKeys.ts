@@ -87,6 +87,9 @@ export const keys = {
     all: ["home"] as const,
     hubs: () => [...keys.home.all, "hubs"] as const,
   },
+  settingsAttention: {
+    all: ["settings-attention"] as const,
+  },
   sidebar: {
     all: ["sidebar"] as const,
     layout: () => [...keys.sidebar.all, "layout"] as const,
@@ -102,8 +105,11 @@ export const keys = {
   hook: {
     all: ["hook"] as const,
     availability: () => [...keys.hook.all, "availability"] as const,
-    search: (kind: HookRequestKind, q: string) => [...keys.hook.all, "search", kind, q] as const,
+    /** Every search hook has answered: what a new request invalidates. */
+    searches: () => [...keys.hook.all, "search"] as const,
+    search: (kind: HookRequestKind, q: string) => [...keys.hook.searches(), kind, q] as const,
     show: (provider: string, externalId: string) => [...keys.hook.all, "show", provider, externalId] as const,
+    progress: (request: string, seasons: readonly number[]) => [...keys.hook.all, "progress", request, seasons] as const,
   },
   subscriptions: {
     all: ["subscriptions"] as const,
@@ -174,7 +180,9 @@ export const keys = {
   channels: {
     all: ["channels"] as const,
     list: (filters: { library_id?: string; q?: string }) => [...keys.channels.all, "list", filters] as const,
-    detail: (id: string, filters: { sort?: string; unwatched?: boolean }) => [...keys.channels.all, "detail", id, filters] as const,
+    detail: (id: string) => [...keys.channels.all, "detail", id] as const,
+    /** A channel's videos, a page at a time: an endless wall. */
+    videos: (id: string, filters: { sort: string; unwatched: boolean }) => [...keys.channels.all, "videos", id, filters] as const,
   },
   clips: {
     all: ["clips"] as const,

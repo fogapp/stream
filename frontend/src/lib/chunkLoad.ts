@@ -4,7 +4,7 @@
  * stylesheet (Vite preloads a chunk's CSS) still fails the import — one
  * reload picks up the new build.
  */
-export const CHUNK_RELOAD_FLAG = "stream-chunk-reload-attempted";
+const CHUNK_RELOAD_FLAG = "stream-chunk-reload-attempted";
 
 export function isChunkLoadError(error: unknown): boolean {
   if (!(error instanceof Error)) return false;

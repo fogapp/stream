@@ -21,6 +21,14 @@ module Viewing
     # An arrival this many episodes or more is one card in Recently added,
     # the show's, rather than a run of episodes that fills the row.
     BATCH_SIZE = 4
+    # How long a profile's page is reused while nothing it shows has
+    # changed. What the stamp can't see cheaply (artwork, a trailer, a
+    # collection's contents) is at most this late.
+    FRESH_FOR = T.let(2.minutes, ActiveSupport::Duration)
+    # What this profile has done that Home shows: each table's row count and
+    # latest change, so a removal moves it as surely as an addition.
+    STAMPED = T.let(%w[watch_states channel_subscriptions playlists profile_exclusions profile_tags show_preferences ratings].freeze,
+      T::Array[String])
 
     # One episode's file landing: [show id, episode id, season, number, added at].
     Landing = T.type_alias { [ String, String, Integer, T.nilable(Integer), ActiveSupport::TimeWithZone ] }
@@ -81,8 +89,48 @@ module Viewing
       @cards = T.let(Cards.new(profile), Cards)
     end
 
+    # The page, reused while the catalog, the profile and what it has done
+    # stand still: Home is every tab's first request and the one every
+    # catalog change makes each of them ask again (Glass, 2026-11-24: 4.3k a
+    # week at 230 ms, 43 queries). The hero is picked each time.
+    sig { params(profile: Profile, random: Random).returns(T::Hash[Symbol, T.untyped]) }
+    def self.cached(profile, random: Random.new)
+      page = Rails.cache.fetch(cache_key(profile), expires_in: FRESH_FOR) { new(profile).page }
+      with_hero(page, random)
+    end
+
+    sig { params(profile: Profile).returns(String) }
+    def self.cache_key(profile)
+      household = T.must(profile.household)
+      "home/#{profile.id}/#{Catalog.cached_version(household)}/#{stamp(profile)}/#{Date.current.iso8601}"
+    end
+
+    # One query for everything the profile, its playlists and its
+    # household's libraries have changed.
+    sig { params(profile: Profile).returns(String) }
+    def self.stamp(profile)
+      tally = ->(from) { "(SELECT COUNT(*) || ':' || COALESCE(MAX(updated_at)::text, '') FROM #{from})" }
+      parts = STAMPED.map { |table| tally.call("#{table} WHERE profile_id = :profile") }
+      parts << tally.call("playlist_items WHERE playlist_id IN (SELECT id FROM playlists WHERE profile_id = :profile)")
+      parts << tally.call("libraries WHERE household_id = :household")
+      parts << "(SELECT updated_at::text FROM profiles WHERE id = :profile)"
+      sql = ActiveRecord::Base.sanitize_sql([ "SELECT md5(concat_ws('/', #{parts.join(", ")}))", { profile: profile.id, household: profile.household_id } ])
+      ActiveRecord::Base.connection.select_value(sql).to_s
+    end
+
+    sig { params(page: T::Hash[Symbol, T.untyped], random: Random).returns(T::Hash[Symbol, T.untyped]) }
+    def self.with_hero(page, random)
+      # A different one each visit, so the top of the page isn't always the
+      # same title. The web keeps its own pick across refetches.
+      { profile: page[:profile], hero: Array(page[:heroes]).sample(random: random), **page.except(:profile) }
+    end
+
     sig { returns(T::Hash[Symbol, T.untyped]) }
-    def call
+    def call = self.class.with_hero(page, @random)
+
+    # Everything but the hero's pick.
+    sig { returns(T::Hash[Symbol, T.untyped]) }
+    def page
       in_progress = continue_watching
       continuing = T.let(in_progress.map(&:playable), T::Array[T.any(Movie, Episode, Video)])
       libraries = Library.order(:name).to_a
@@ -149,9 +197,6 @@ module Viewing
       heroes = heroes(continuing, next_up, movies, newest, picks)
       {
         profile: { id: @profile.id, name: @profile.name, color: @profile.color },
-        # A different one each visit, so the top of the page isn't always
-        # the same title. The web keeps its own pick across refetches.
-        hero: heroes.sample(random: @random),
         heroes: heroes,
         hubs: ordered.reject { |hub| hidden.include?(hub.key) || hub.items.empty? }.map(&:serialize),
         layout: ordered.map { |hub| { key: hub.key, title: hub.title, hidden: hidden.include?(hub.key) } }
@@ -293,13 +338,13 @@ module Viewing
         when Episode
           show = playable.show
           picks << HeroPick.new(title: show, play: playable, label: "Continue watching",
-            subtitle: "#{playable.code} · #{playable.title}", overview: playable.overview) if show
+            subtitle: episode_line(playable), overview: playable.overview) if show
         end
       end
       picks = picks.first(HERO_EACH)
       next_up.first(HERO_EACH).each do |episode|
         show = episode.show
-        picks << HeroPick.new(title: show, play: episode, label: "Next up", subtitle: "#{episode.code} · #{episode.title}",
+        picks << HeroPick.new(title: show, play: episode, label: "Next up", subtitle: episode_line(episode),
           overview: episode.overview) if show
       end
       movies.max_by(HERO_EACH, &:created_at).each { |movie| picks << HeroPick.new(title: movie, play: movie, label: "Just added", subtitle: movie.year&.to_s) }
@@ -315,6 +360,10 @@ module Viewing
           trailer: trailers[pick.title.id])
       end
     end
+
+    # "S01E01 · Pilot", or just the code when the episode has no title yet.
+    sig { params(episode: Episode).returns(String) }
+    def episode_line(episode) = [ episode.code, episode.title.presence ].compact.join(" · ")
 
     sig do
       params(title: T.any(Movie, Show), play: T.any(Movie, Episode), state: T.nilable(WatchState), label: String,

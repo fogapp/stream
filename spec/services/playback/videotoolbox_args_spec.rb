@@ -45,16 +45,16 @@ RSpec.describe "VideoToolbox arguments" do
 
   it "leaves the software tone map out of a session's chain unless a subtitle is drawn in" do
     video = { "index" => 0, "copy" => false, "height" => 1080, "tonemap" => true }
-    args = Playback::FfmpegArgs.video_args(plan_of(video), 0.0, videotoolbox, 6.0)
+    args = Playback::FfmpegArgs.video_coding(plan_of(video), 0.0, videotoolbox, 6.0).args
     expect(vf(args)).to eq("hwupload,scale_vt=w=-2:h=1080#{bt709}")
 
     # R6: a picture subtitle lands on SDR, so the picture is tone-mapped
     # in software before the overlay, and scale_vt only scales.
-    burned = Playback::FfmpegArgs.video_args(plan_of(video.merge("burn_subtitle" => 3)), 0.0, videotoolbox, 6.0)
+    burned = Playback::FfmpegArgs.video_coding(plan_of(video.merge("burn_subtitle" => 3)), 0.0, videotoolbox, 6.0).args
     expect(vf(burned)).to start_with("zscale=t=linear")
     expect(vf(burned)).to end_with("hwupload,scale_vt=w=-2:h=1080")
 
-    expect(vf(Playback::FfmpegArgs.video_args(plan_of(video), 0.0, software, 6.0))).to start_with("zscale=t=linear")
+    expect(vf(Playback::FfmpegArgs.video_coding(plan_of(video), 0.0, software, 6.0).args)).to start_with("zscale=t=linear")
   end
 
   it "makes an optimized version on the media engine too" do
@@ -70,7 +70,7 @@ RSpec.describe "VideoToolbox arguments" do
       out = File.join(dir, "out.mp4")
       argv = %w[ffmpeg -hide_banner -v error -nostdin -y] + videotoolbox.device_args +
         [ "-protocol_whitelist", "file", "-i", "file:#{source}", "-map", "0:v:0" ] +
-        Playback::FfmpegArgs.video_args(plan_of("index" => 0, "copy" => false, "height" => 360, "tonemap" => true), 0.0, videotoolbox, 6.0) +
+        Playback::FfmpegArgs.video_coding(plan_of("index" => 0, "copy" => false, "height" => 360, "tonemap" => true), 0.0, videotoolbox, 6.0).args +
         [ "-an", out ]
       ToolArgvGuard.check!(argv)
       result = ToolRunner.run(argv, timeout: 120)

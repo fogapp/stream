@@ -1,7 +1,7 @@
 import type { BasketballDay, BasketballGame, BasketballGameState } from "@/types";
 
 /** The order Basketball shows a day's games in, and what each group is called. */
-export const BASKETBALL_STATE_ORDER: readonly BasketballGameState[] = ["live", "upcoming", "final", "off"];
+const BASKETBALL_STATE_ORDER: readonly BasketballGameState[] = ["live", "upcoming", "final", "off"];
 
 export const BASKETBALL_STATE_LABELS: Record<BasketballGameState, string> = {
   live: "Live",

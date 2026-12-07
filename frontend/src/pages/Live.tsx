@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQueries, useQueryClient } from "@tanstack/react-query";
-import { Link, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { Eye, EyeOff, Settings2 } from "lucide-react";
 import { api } from "@/api/client";
 import { AiringDetails } from "@/components/live/AiringDetails";
 import { AiringSheet } from "@/components/live/AiringSheet";
 import { GuideGrid, type GridSizes } from "@/components/live/GuideGrid";
 import { GuidePreview } from "@/components/live/GuidePreview";
-import { Button } from "@/components/ui/Button";
+import { Button, RouteButton } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/PageState";
 import { Segmented } from "@/components/ui/Segmented";
@@ -176,17 +176,22 @@ export function Live() {
     },
   });
 
+  // The channel's page, taking the preview's picture with it.
+  const tune = useCallback(
+    (station: GuideStation) => {
+      const preview = document.querySelector<HTMLElement>("[data-testid=guide-preview]");
+      if (preview) preview.dataset.handoff = station.id;
+      navigate(`/live/${encodeURIComponent(station.number)}`);
+    },
+    [navigate],
+  );
   const choose = useCallback(
     (station: GuideStation, airing: Airing) => {
       const onNow = Date.parse(airing.starts_at) <= guideNow && Date.parse(airing.ends_at) > guideNow;
-      if (onNow) {
-        const preview = document.querySelector<HTMLElement>("[data-testid=guide-preview]");
-        if (preview) preview.dataset.handoff = station.id;
-        navigate(`/live/${encodeURIComponent(station.number)}`);
-      }
+      if (onNow) tune(station);
       else setChosen({ station, airing });
     },
-    [guideNow, navigate],
+    [guideNow, tune],
   );
 
   // Stable, so the grid's rows aren't redrawn for it.
@@ -229,12 +234,10 @@ export function Live() {
           <span className="hidden sm:inline">Hidden</span>
         </Button>
         {admin ? (
-          <Link to="/live/channels">
-            <Button size="sm" variant="secondary">
-              <Settings2 className="h-4 w-4" aria-hidden />
-              <span className="hidden sm:inline">Channels</span>
-            </Button>
-          </Link>
+          <RouteButton to="/live/channels" size="sm" variant="secondary">
+            <Settings2 className="h-4 w-4" aria-hidden />
+            <span className="hidden sm:inline">Channels</span>
+          </RouteButton>
         ) : null}
       </div>
 
@@ -248,9 +251,7 @@ export function Live() {
           description={admin ? "Make a channel from shows and films in the library." : "An admin can make channels in Grid › Channels."}
           action={
             admin ? (
-              <Link to="/live/channels/new">
-                <Button>New channel</Button>
-              </Link>
+              <RouteButton to="/live/channels/new">New channel</RouteButton>
             ) : undefined
           }
         />
@@ -262,14 +263,16 @@ export function Live() {
                 airing={focusedAiring}
                 station={focusedRow.station}
                 timeZone={timeZone}
-                showReason={admin}
                 compact
+                linkTitle
                 picture={
                   <GuidePreview
                     sound
                     stationId={focusedRow.station.id}
                     airing={focusedAiring}
                     image={focusedAiring.images.still ?? focusedAiring.images.backdrop ?? focusedAiring.images.poster}
+                    onOpen={() => tune(focusedRow.station)}
+                    openLabel={`Watch channel ${focusedRow.station.number}`}
                   />
                 }
               />
@@ -306,7 +309,6 @@ export function Live() {
           station={chosen.station}
           timeZone={timeZone}
           now={guideNow}
-          admin={admin}
           onTune={() => navigate(`/live/${encodeURIComponent(chosen.station.number)}`)}
           onPip={
             current

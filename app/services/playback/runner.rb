@@ -47,8 +47,8 @@ module Playback
       sig { abstract.params(wait: T::Boolean).void }
       def kill(wait: false); end
 
-      # Still going, as far as a request is concerned. Doesn't reap: a run
-      # that died is left for the next poll to say why.
+      # Still going, as far as a request is concerned. A run that died says
+      # so at once, and the next poll still says why.
       sig { abstract.returns(T::Boolean) }
       def alive?; end
 
@@ -82,6 +82,9 @@ module Playback
       def initialize(pid:)
         super()
         @pid = pid
+        # Kept once reaped: a child's exit status can be collected only once,
+        # and alive? may be the one that collects it.
+        @exit = T.let(nil, T.nilable(Exit))
       end
 
       sig { override.returns(Integer) }
@@ -89,12 +92,14 @@ module Playback
 
       sig { override.returns(T.nilable(Exit)) }
       def poll
+        return @exit if @exit
+
         reaped = Process.wait2(@pid, Process::WNOHANG)
         return nil if reaped.nil?
 
-        Exit.new(status: reaped.last.exitstatus, signal: reaped.last.termsig)
+        @exit = Exit.new(status: reaped.last.exitstatus, signal: reaped.last.termsig)
       rescue Errno::ECHILD
-        Exit.new(status: nil)
+        @exit = Exit.new(status: nil)
       end
 
       # SIGKILL, never TERM: ffmpeg would take a TERM as the end of its input
@@ -111,13 +116,11 @@ module Playback
         nil
       end
 
+      # Reaps to know: a signal 0 succeeds on a child that has exited but not
+      # been reaped, so a crashed ffmpeg would pass for one still making the
+      # GOP a request waits on.
       sig { override.returns(T::Boolean) }
-      def alive?
-        Process.kill(0, @pid)
-        true
-      rescue Errno::ESRCH, Errno::EPERM
-        false
-      end
+      def alive? = poll.nil?
 
       sig { override.returns(T::Boolean) }
       def remote? = false
@@ -180,6 +183,7 @@ module Playback
           .update_all(state: TranscodeRun::State::Stopping.serialize, updated_at: Time.current) # rubocop:disable Rails/SkipsModelValidations
         TranscodeRun.where(id: @run_id, state: TranscodeRun::State::Pending.serialize)
           .update_all(state: TranscodeRun::State::Exited.serialize, finished_at: Time.current, updated_at: Time.current) # rubocop:disable Rails/SkipsModelValidations
+        ThinkLink.nudge
       end
 
       sig { override.returns(T::Boolean) }
@@ -232,13 +236,14 @@ module Playback
     end
     def self.start_remote(node, session: nil, version: nil, attributes: {}, &argv)
       run = TranscodeRun.new(id: SecureRandom.uuid, transcode_node: node, playback_session: session, optimized_version: version, **attributes)
-      # A fog transcoder's machine reaches only Stream's /fog/compute/ through
-      # fog's data route; a worker reads /media/n directly.
-      prefix = node.fog? ? "fog/compute/runs" : "media/n"
+      # A machine in one of think's pools reaches only Stream's
+      # /think/transcode/; a worker reads /media/n.
+      prefix = node.pooled? ? "think/transcode/runs" : "media/n"
       source = FfmpegArgs::Input.remote("#{SERVER}/#{prefix}/#{RunToken.issue(run)}/source")
       run.argv = argv.call(source)
       run.save!
       Glass.increment("transcoder.runs", tags: { placement: "remote" })
+      ThinkLink.nudge if node.pooled?
       RemoteHandle.new(run_id: run.id, node_id: node.id)
     end
 

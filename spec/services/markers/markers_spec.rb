@@ -109,6 +109,23 @@ RSpec.describe "Markers" do
 
     # Two jobs for one season (each filed episode asks) can read the same
     # file at once; the one that finishes second keeps the first's print.
+    it "cuts an opening and a closing from a whole print where a read of them would start" do
+      library = create_library(household: household, roots: build_root, kind: "shows")
+      file = MediaFile.create!(household: household, library: library, path: "/s/whole.mkv", size: 1, mtime: Time.current, state: "probed",
+        duration_seconds: 1800)
+      points = (0...14_000).to_a
+      whole = AudioFingerprint.create!(media_file: file, segment: "whole", offset_seconds: 0, points: points)
+      per_point = Markers::Matcher::SECONDS_PER_POINT
+
+      head = described_class.from_whole(file, AudioFingerprint::Segment::Head, whole)
+      tail = described_class.from_whole(file, AudioFingerprint::Segment::Tail, whole)
+
+      expect(head).to have_attributes(offset_seconds: 0.0, points: points.first((600 / per_point).floor))
+      expect(tail.offset_seconds).to be_within(per_point).of(1800 - 420)
+      expect(tail.points.first).to eq((tail.offset_seconds / per_point).round)
+      expect(tail.points.last).to eq(points.last)
+    end
+
     it "keeps the print another read stored while this one ran" do
       library = create_library(household: household, roots: build_root, kind: "shows")
       file = MediaFile.create!(household: household, library: library, path: "/s/e1.mkv", size: 1, mtime: Time.current,
@@ -151,14 +168,66 @@ RSpec.describe "Markers" do
     # The whole-episode read is the biggest of a season's. A green run over
     # one that failed is the silent failure AnalysisRun exists to end.
     it "records a recap's read that failed on the episode, rather than a success" do
+      allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
       files = (1..2).map { |number| episode(number) }
       AudioFingerprint.where(segment: "whole").delete_all
       allow(Markers::Fingerprinter).to receive(:for).and_raise(Markers::Fingerprinter::ReadFailed, "Input/output error")
 
-      expect { Markers::Detector.detect_season(show, 1) }.to raise_error(Markers::Fingerprinter::ReadFailed)
+      Markers::Detector.detect_season(show, 1)
 
       expect(AnalysisRun.find_by(media_file: files.first, step: "markers").status).to eq("succeeded")
       expect(AnalysisRun.find_by(media_file: files.last, step: "markers")).to have_attributes(status: "failed", error: /Input\/output error/)
+      # Not settled: the season is compared again the next time it's asked.
+      expect(Rails.cache.read(Markers::Detector.settled_key(show.id, 1))).to be_nil
+    end
+
+    # One unreadable episode used to end the season's job (its read failing
+    # in a neighbour's comparison, or a silent file discarding the lot).
+    it "passes over an episode that can't be read, comparing its neighbours with each other" do
+      allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
+      files = (1..3).map { |number| episode(number) }
+      broken = files[1]
+      AudioFingerprint.where(media_file: broken).delete_all
+      allow(Markers::Fingerprinter).to receive(:for).and_call_original
+      allow(Markers::Fingerprinter).to receive(:for).with(broken, anything, hold: nil)
+        .and_raise(Markers::Fingerprinter::ReadFailed, "#{broken.filename}: Input/output error")
+
+      Markers::Detector.detect_season(show, 1)
+
+      expect(AnalysisRun.find_by(media_file: broken, step: "markers")).to have_attributes(status: "failed", error: /Input\/output error/)
+      [ files.first, files.last ].each do |file|
+        expect(AnalysisRun.find_by(media_file: file, step: "markers").status).to eq("succeeded")
+      end
+      # The broken file was asked for whole once, and once more for just its
+      # opening (a whole read can fail where the minutes are fine), then
+      # remembered rather than read again for each neighbour.
+      expect(Markers::Fingerprinter).to have_received(:for).with(broken, AudioFingerprint::Segment::Whole, hold: nil).once
+      expect(Markers::Fingerprinter).to have_received(:for).with(broken, AudioFingerprint::Segment::Head, hold: nil).once
+      expect(Rails.cache.read(Markers::Detector.settled_key(show.id, 1))).to be_nil
+    end
+
+    # Opening, closing and whole were three reads of most episodes over the
+    # share; the whole one has them all in it.
+    it "reads an episode looked back at once, whole, and cuts its opening and closing minutes from it" do
+      files = (1..3).map { |number| episode(number) }
+      AudioFingerprint.delete_all
+      reads = Hash.new { |hash, key| hash[key] = [] }
+      allow(Markers::Fingerprinter).to receive(:for) do |file, segment, hold:|
+        reads[file.id] << segment.serialize
+        AudioFingerprint.create!(media_file: file, segment: segment.serialize, offset_seconds: 0,
+          points: Array.new(segment == AudioFingerprint::Segment::Whole ? 15_000 : 400) { random.rand(2**32) - (2**31) })
+      end
+      allow(Markers::Matcher).to receive(:index).and_call_original
+
+      Markers::Detector.detect_season(show, 1)
+
+      expect(reads[files[0].id]).to eq([ "whole" ])
+      expect(reads[files[1].id]).to eq([ "whole" ])
+      # The last is looked back at by nothing: its own minutes are enough.
+      expect(reads[files[2].id]).to contain_exactly("head", "tail")
+      # Each whole print is indexed once, however many openings meet it.
+      expect(Markers::Matcher).to have_received(:index).with(satisfy { |points| points.size == 15_000 }).twice
+      expect(AudioFingerprint.where(media_file: files.first(2)).pluck(:segment)).to contain_exactly(*%w[head tail whole] * 2)
     end
 
     # Each of a season's episodes asks as it's filed: one comparison answers

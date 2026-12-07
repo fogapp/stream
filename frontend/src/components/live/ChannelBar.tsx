@@ -23,20 +23,20 @@ export function ChannelBar({
 }) {
   return (
     <div className="flex items-start gap-3 bg-gradient-to-b from-background/80 to-transparent px-4 pb-10 pt-4 sm:px-6">
-      <IconButton label="Back (Esc)" size="lg" onClick={onBack}>
+      <IconButton label="Back (Esc)" tooltip={false} size="lg" onClick={onBack}>
         <ArrowLeft className="h-5 w-5" aria-hidden />
       </IconButton>
-      <IconButton label="Guide (g)" size="lg" onClick={onGuide}>
+      <IconButton label="Guide (g)" tooltip={false} size="lg" onClick={onGuide}>
         <LayoutGrid className="h-5 w-5" aria-hidden />
       </IconButton>
       <span className="flex-1" />
-      <IconButton label="Channel up (↑)" size="lg" onClick={() => onChannel(1)}>
+      <IconButton label="Channel up (↑)" tooltip={false} size="lg" onClick={() => onChannel(1)}>
         <ChevronUp className="h-5 w-5" aria-hidden />
       </IconButton>
-      <IconButton label="Channel down (↓)" size="lg" onClick={() => onChannel(-1)}>
+      <IconButton label="Channel down (↓)" tooltip={false} size="lg" onClick={() => onChannel(-1)}>
         <ChevronDown className="h-5 w-5" aria-hidden />
       </IconButton>
-      <IconButton label="On now" size="lg" aria-pressed={nowOpen} onClick={onNow}>
+      <IconButton label="On now" tooltip={false} size="lg" aria-pressed={nowOpen} onClick={onNow}>
         <PanelRight className="h-5 w-5" aria-hidden />
       </IconButton>
     </div>

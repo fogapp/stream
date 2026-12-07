@@ -35,7 +35,8 @@ export interface LiveStream {
   kind: LiveStreamKind;
   /** An MLB.tv game's; null for every other kind. */
   feed: LiveStreamFeed | null;
-  library_id: string;
+  /** Null for a team's MLB.tv stream, which belongs to no library. */
+  library_id: string | null;
   description: string | null;
   content_rating: string | null;
   source: string;

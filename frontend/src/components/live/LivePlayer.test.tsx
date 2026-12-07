@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render as renderPlain, screen } from "@testing-library/react";
 import { LivePlayer } from "@/components/live/LivePlayer";
 import { rememberMuted, rememberVolume } from "@/lib/volume";
 import type { PlaybackSessionInfo } from "@/types";
@@ -10,6 +12,10 @@ vi.mock("@/components/pip/PipPicker", () => ({ PipPicker: () => null }));
 
 const session = (id: string, subtitles: unknown[] = []) =>
   ({ id, title: id, subtitles, fonts: [], source: { kind: "file" }, events_url: "/events", progress_url: "/progress", duration_seconds: 60 }) as unknown as PlaybackSessionInfo;
+
+/** Reports go through the shared session reporting, which refreshes queries when a play is watched. */
+const client = new QueryClient();
+const render = (ui: ReactNode) => renderPlain(ui, { wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider> });
 
 /** The page keys the controls by session, so each program mounts them anew, on its own element. */
 function program(id: string, video: HTMLVideoElement, subtitles: unknown[] = []) {

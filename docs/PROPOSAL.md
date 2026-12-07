@@ -910,6 +910,23 @@ box), the ⌘K palette looks further:
   *Everything* preset. One button asks for all of it ("Request 2 seasons and
   follow").
 
+**What was asked for is followed.** A request leaves a toast that stays
+until it is dismissed, and survives a reload (it is kept in the browser,
+per person): hook's own sentence while it looks, then a bar for the
+download with roughly how long is left, then — once Stream plays it for
+this profile — a link to it. A show's toast counts the asked seasons'
+episodes against Stream ("3 of 8 episodes in Stream") and links to the show
+from its first episode. The time left is the download client's own, which
+hook reads each minute and hands over as `eta_at` on a want's
+`active_grab` — the jobs ahead in the client's queue included, and an
+episode riding on a season pack carrying the pack's. Where the client
+gives none (a watch folder, no speed yet), Stream estimates from the pace
+so far (`Hook::Progress`); a show has a time left only while everything
+still to come has one. The toast asks `GET /hook/movies/:want/progress` or
+`/hook/shows/:id/progress` every 15 seconds during a download, every 30
+otherwise, and not at all once it has arrived; the players are never
+covered by one.
+
 Every call names the person in `Hook-On-Behalf-Of`, so the want is theirs
 in hook — or, when hook doesn't know their email, says it was asked for
 them in Stream. Guests and kid profiles watch; they don't ask. hook's

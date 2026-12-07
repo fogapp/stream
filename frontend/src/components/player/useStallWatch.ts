@@ -7,11 +7,22 @@ const STUCK_AFTER_MS = 30_000;
 /** Shorter than this, it's not worth reporting as a stall. */
 const NOTICED_AFTER_MS = 500;
 
-/** Waits in the middle of a play, for the video element's own events: noted when they end, and given up on when they don't. */
+/**
+ * Waits in the middle of a play, for the video element's own events: noted when they end, and given up on when they don't.
+ * A seek is watched too: one that lands where nothing is buffered stays `seeking` until data comes, so a wait it starts
+ * is no stall — but a seek that never lands is as stuck as one, paused or not.
+ */
 export function useStallWatch(note: (event: PlayerEvent) => void, fallBack: (failure: PlayFailure) => void) {
   const stalledAt = useRef<number | null>(null);
   const stallTimer = useRef<number | undefined>(undefined);
-  useEffect(() => () => window.clearTimeout(stallTimer.current), []);
+  const seekTimer = useRef<number | undefined>(undefined);
+  useEffect(
+    () => () => {
+      window.clearTimeout(stallTimer.current);
+      window.clearTimeout(seekTimer.current);
+    },
+    [],
+  );
 
   const onWaiting = useCallback(
     (element: HTMLVideoElement) => {
@@ -35,5 +46,15 @@ export function useStallWatch(note: (event: PlayerEvent) => void, fallBack: (fai
     },
     [note],
   );
-  return { onWaiting, onPlaying };
+  const onSeeking = useCallback(
+    (element: HTMLVideoElement) => {
+      window.clearTimeout(seekTimer.current);
+      seekTimer.current = window.setTimeout(() => {
+        if (element.seeking) fallBack({ failureClass: "stalled", cause: "a seek waited 30 s for the stream" });
+      }, STUCK_AFTER_MS);
+    },
+    [fallBack],
+  );
+  const onSeeked = useCallback(() => window.clearTimeout(seekTimer.current), []);
+  return { onWaiting, onPlaying, onSeeking, onSeeked };
 }

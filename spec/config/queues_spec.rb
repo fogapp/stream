@@ -32,8 +32,18 @@ RSpec.describe "Queue configuration" do
 
     expect(control.map { |job| job.new.queue_name }.uniq).to eq([ "control" ])
     expect(tasks.values.select { |task| control.map(&:name).include?(task["class"]) }.map { |task| task["queue"] }.uniq).to eq([ "control" ])
-    expect(Rails.application.config_for(:queue).fetch(:workers).select { |worker| worker[:queues].include?("control") }.sole)
-      .to include(queues: [ "control" ], threads: 1)
+    # A worker claims in the order its queues are listed: control first, on
+    # a worker the heavy queue's held reads can't fill.
+    worker = Rails.application.config_for(:queue).fetch(:workers).select { |w| w[:queues].include?("control") }.sole
+    expect(worker[:queues].first).to eq("control")
+    expect(worker[:queues]).not_to include("heavy")
+  end
+
+  # Two at a time leaves the CPU to live playback, and its reads stand still
+  # while anyone watches: nothing else can wait behind them.
+  it "keeps the heavy queue on two threads of its own" do
+    expect(Rails.application.config_for(:queue).fetch(:workers).select { |worker| worker[:queues].include?("heavy") }.sole)
+      .to include(queues: [ "heavy" ], threads: 2, processes: 1)
   end
 
   it "gives integrations that can run for hours a queue of their own" do

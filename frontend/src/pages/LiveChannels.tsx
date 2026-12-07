@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { Plus } from "lucide-react";
 import { PageHeader } from "@/components/layout/PageHeader";
-import { Button } from "@/components/ui/Button";
+import { RouteButton } from "@/components/ui/Button";
 import { EmptyState, QueryState } from "@/components/ui/PageState";
 import { stationsQuery } from "@/lib/queries";
 
@@ -10,12 +10,10 @@ import { stationsQuery } from "@/lib/queries";
 export function LiveChannels() {
   const stations = useQuery(stationsQuery(true));
   const newButton = (
-    <Link to="/live/channels/new">
-      <Button>
-        <Plus className="h-4 w-4" aria-hidden />
-        New channel
-      </Button>
-    </Link>
+    <RouteButton to="/live/channels/new">
+      <Plus className="h-4 w-4" aria-hidden />
+      New channel
+    </RouteButton>
   );
   return (
     <div className="space-y-6 px-4 py-6 sm:px-6 lg:px-8">

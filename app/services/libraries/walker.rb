@@ -2,8 +2,8 @@
 # frozen_string_literal: true
 
 module Libraries
-  # Walks a folder on a share, one lstat an entry, telling what's gone from
-  # what couldn't be read. Find can't: it skips anything it can't list or
+  # Walks a folder on a share, one lstat an entry (a folder's entries a few
+  # at a time), telling what's gone from what couldn't be read. Find can't: it skips anything it can't list or
   # stat, so a folder that timed out reads exactly like an empty one, and
   # the Scanner would call everything under it missing.
   #
@@ -23,10 +23,17 @@ module Libraries
     sig { returns(T::Array[String]) }
     attr_reader :unread
 
-    sig { params(root: String, skip: T.proc.params(name: String).returns(T::Boolean)).void }
-    def initialize(root, skip:)
+    # skip: a folder not to go into. ignore: a name that can only be a file
+    # the caller has no use for (artwork, an .nfo), so isn't looked up at
+    # all: most of a library's entries, each a round trip to the share.
+    sig do
+      params(root: String, skip: T.proc.params(name: String).returns(T::Boolean),
+        ignore: T.proc.params(name: String).returns(T::Boolean)).void
+    end
+    def initialize(root, skip:, ignore: ->(_name) { false })
       @root = root
       @skip = skip
+      @ignore = ignore
       @unread = T.let([], T::Array[String])
       @vanished = T.let(false, T::Boolean)
     end
@@ -47,17 +54,29 @@ module Libraries
 
     sig { params(dir: String, names: T::Array[String], block: T.proc.params(path: String, info: File::Stat).void).void }
     def visit(dir, names, &block)
-      names.each do |name|
-        path = File.join(dir, name)
-        info = entry(path)
-        next if info.nil?
+      paths = names.reject { |name| @ignore.call(name) }.map { |name| File.join(dir, name) }
+      looked = Parallel.map(paths) { |path| look(path) }
+      paths.zip(looked).each do |path, (info, trouble)|
+        next if noted?(path, trouble) || info.nil?
 
         if !info.directory?
           yield path, info
-        elsif !@skip.call(name) && (children = listing(path))
+        elsif !@skip.call(File.basename(path)) && (children = listing(path))
           visit(path, children, &block)
         end
       end
+    end
+
+    # What a look found wrong, kept by the walking thread: lookups run a few
+    # at a time and mustn't share the lists.
+    sig { params(path: String, trouble: T.nilable(Symbol)).returns(T::Boolean) }
+    def noted?(path, trouble)
+      case trouble
+      when :gone then @vanished = true
+      when :unread then @unread << path
+      else return false
+      end
+      true
     end
 
     sig { params(dir: String).returns(T.nilable(T::Array[String])) }
@@ -71,16 +90,15 @@ module Libraries
       nil
     end
 
-    sig { params(path: String).returns(T.nilable(File::Stat)) }
-    def entry(path)
+    # The entry's stat (a link's, through it), or why there isn't one.
+    sig { params(path: String).returns([ T.nilable(File::Stat), T.nilable(Symbol) ]) }
+    def look(path)
       info = File.lstat(path)
-      info.symlink? ? through_link(path) : info
+      [ info.symlink? ? through_link(path) : info, nil ]
     rescue *GONE
-      @vanished = true
-      nil
+      [ nil, :gone ]
     rescue SystemCallError
-      @unread << path
-      nil
+      [ nil, :unread ]
     end
 
     sig { params(path: String).returns(T.nilable(File::Stat)) }

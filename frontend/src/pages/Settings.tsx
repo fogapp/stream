@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ComponentType } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
 import { ChevronRight } from "lucide-react";
@@ -6,12 +6,13 @@ import { api } from "@/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { cn } from "@/lib/cn";
 import { keys } from "@/lib/queryKeys";
+import { isSettingsSection, settingsSectionsFor, type SettingsSection } from "@/lib/settings";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { QueryState } from "@/components/ui/PageState";
 import { SectionHeader } from "@/components/ui/SectionHeader";
-import { Tabs } from "@/components/ui/Tabs";
+import { TabList, TabPanel, Tabs } from "@/components/ui/Tabs";
 import { About } from "@/components/settings/About";
 import { ApiTokens } from "@/components/settings/ApiTokens";
 import { General } from "@/components/settings/General";
@@ -26,26 +27,21 @@ import { Youtube } from "@/components/settings/Youtube";
 import type { ManagedJob } from "@/types";
 import { JOB_RUN_STATUS_LABELS, JOB_RUN_STATUS_TONES } from "@/lib/jobs";
 
-/** Each section: its key in the URL, its tab, what it shows, and whether only admins see it. */
-const TABS = [
-  { key: "general", label: "General", Panel: General, admin: false },
-  { key: "viewing", label: "Viewing", Panel: Viewing, admin: false },
-  { key: "profiles", label: "Profiles", Panel: Profiles, admin: true },
-  { key: "libraries", label: "Libraries", Panel: Libraries, admin: false },
-  { key: "integrations", label: "Integrations", Panel: Integrations, admin: false },
-  { key: "plex", label: "Import from Plex", Panel: PlexImport, admin: true },
-  { key: "youtube", label: "YouTube", Panel: Youtube, admin: true },
-  { key: "transcoders", label: "Transcoders", Panel: Transcoders, admin: true },
-  { key: "users", label: "Users", Panel: Users, admin: false },
-  { key: "tokens", label: "API tokens", Panel: ApiTokens, admin: false },
-  { key: "jobs", label: "Background jobs", Panel: BackgroundJobs, admin: true },
-  { key: "about", label: "About", Panel: About, admin: false },
-] as const;
-type SettingsTab = (typeof TABS)[number]["key"];
-
-function isTab(value: string | null): value is SettingsTab {
-  return TABS.some((tab) => tab.key === value);
-}
+/** What each section shows. */
+const PANELS: Record<SettingsSection, ComponentType> = {
+  general: General,
+  viewing: Viewing,
+  profiles: Profiles,
+  libraries: Libraries,
+  integrations: Integrations,
+  plex: PlexImport,
+  youtube: Youtube,
+  transcoders: Transcoders,
+  users: Users,
+  tokens: ApiTokens,
+  jobs: BackgroundJobs,
+  about: About,
+};
 
 export function Settings() {
   // The tab lives in the URL so "check Background jobs" can be a link and a
@@ -53,28 +49,28 @@ export function Settings() {
   const [params, setParams] = useSearchParams();
   const { user } = useAuth();
   // Admin-only sections aren't offered to anyone who'd only get a 403.
-  const tabs = TABS.filter((tab) => user?.role === "admin" || !tab.admin);
+  const tabs = settingsSectionsFor(user?.role);
   const raw = params.get("tab");
-  const active: SettingsTab = isTab(raw) && tabs.some((tab) => tab.key === raw) ? raw : "general";
-  const Panel = TABS.find((tab) => tab.key === active)?.Panel ?? General;
+  const active: SettingsSection = isSettingsSection(raw) && tabs.some((tab) => tab.key === raw) ? raw : "general";
+  const Panel = PANELS[active];
 
-  function switchTab(tab: SettingsTab) {
+  function switchTab(tab: SettingsSection) {
     setParams(tab === "general" ? {} : { tab }, { replace: true });
   }
 
   return (
-    <>
+    <Tabs active={active} onChange={switchTab}>
       <PageHeader
         title="Settings"
         description="Libraries, who can sign in, API tokens, background jobs, and what this server is running."
       />
       <div className="border-b border-border px-4 sm:px-6 lg:px-8">
-        <Tabs tabs={tabs} active={active} onChange={switchTab} label="Settings sections" />
+        <TabList tabs={tabs} active={active} label="Settings sections" />
       </div>
-      <div className="space-y-6 px-4 py-4 sm:px-6 lg:px-8 lg:py-6">
+      <TabPanel value={active} className="space-y-6 px-4 py-4 sm:px-6 lg:px-8 lg:py-6">
         <Panel />
-      </div>
-    </>
+      </TabPanel>
+    </Tabs>
   );
 }
 

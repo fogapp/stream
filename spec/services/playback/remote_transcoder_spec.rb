@@ -89,7 +89,7 @@ RSpec.describe "Remote transcoder" do
     out = File.join(@cache, "joined-#{SecureRandom.hex(3)}.mp4")
     File.open(out, "wb") do |file|
       file.write(File.binread(web.init))
-      web.plan.segments.each_index { |index| file.write(File.binread(web.segment(index))) }
+      Playback::SegmentPlan.for(session).segments.each_index { |index| file.write(File.binread(web.segment(index))) }
     end
     out
   end

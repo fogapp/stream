@@ -57,6 +57,27 @@ RSpec.describe "Sending to Trakt", type: :request do
     end
   end
 
+  it "sends a whole season marked at once as one push, and only the episodes that changed" do
+    freeze_time do
+      season = show.seasons.create!(season_number: 1)
+      episodes = (1..4).map do |number|
+        show.episodes.create!(season: season, season_number: 1, episode_number: number, title: "Office #{number}").tap do |made|
+          made.editions.create!(media_file: MediaFile.create!(household: household, library: library, path: "/o/#{number}.mkv", size: 1,
+            mtime: Time.current, state: "probed"))
+        end
+      end
+      Playback::Progress.mark(profile, episodes.first, watched: true)
+      TraktChange.delete_all
+      clear_enqueued_jobs
+
+      post "/api/v1/shows/#{show.id}/watched", params: { season_number: 1 }, headers: headers
+
+      expect(TraktChange.pluck(:item_id, :action, :watched_at)).to match_array(episodes.drop(1).map { |e| [ e.id, "history_add", Time.current ] })
+      expect(enqueued_jobs.count { |job| job["job_class"] == "TraktPushJob" }).to eq(1)
+      expect(WatchState.where(profile: profile, playable: episodes).pluck(:play_count)).to all(eq(1))
+    end
+  end
+
   it "sends only the last word on a rating, in Trakt's whole stars" do
     set = trakt("/sync/ratings", { movies: [ { rating: 9, ids: { tmdb: 949, imdb: "tt0113277" } } ] })
     put "/api/v1/rating", params: { rateable_type: "movie", rateable_id: movie.id, value: 4 }, headers: headers

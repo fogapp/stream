@@ -13,3 +13,10 @@ describe("queryKeys", () => {
     expect(keys.activity.list({ severity: "error" })).not.toEqual(keys.activity.list({}));
   });
 });
+
+describe("hook search keys", () => {
+  it("nest every search under the prefix a new request invalidates", () => {
+    const prefix = keys.hook.searches();
+    expect(keys.hook.search("movie", "alien").slice(0, prefix.length)).toEqual([...prefix]);
+  });
+});

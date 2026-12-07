@@ -33,7 +33,7 @@ export function formatHour(hour: number): string {
 }
 
 /** What an action did to the files it changed: "Queued 14". */
-export const OPTIMIZE_ACTION_DONE: Record<OptimizeAction, string> = {
+const OPTIMIZE_ACTION_DONE: Record<OptimizeAction, string> = {
   optimize: "Queued",
   prioritize: "Moved to the front",
   skip: "Won't optimize",

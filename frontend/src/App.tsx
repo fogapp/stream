@@ -8,32 +8,36 @@ import { PlaybackProvider } from "@/hooks/usePlayback";
 import { ProfileProvider, useProfile } from "@/hooks/useProfile";
 import { AppShell } from "@/components/layout/AppShell";
 import { Home } from "@/pages/Home";
-import { Library } from "@/pages/Library";
 import { MovieDetail } from "@/pages/MovieDetail";
-import { Notifications } from "@/pages/Notifications";
 import { ShowDetail } from "@/pages/ShowDetail";
-import { PersonDetail } from "@/pages/PersonDetail";
-import { Collections } from "@/pages/Collections";
-import { CollectionDetail } from "@/pages/CollectionDetail";
-import { Playlists } from "@/pages/Playlists";
-import { PlaylistDetail } from "@/pages/PlaylistDetail";
-import { ChannelDetail } from "@/pages/ChannelDetail";
-import { VideoDetail } from "@/pages/VideoDetail";
-import { Subscriptions } from "@/pages/Subscriptions";
-import { ClipDetail } from "@/pages/ClipDetail";
 import { Watch } from "@/pages/Watch";
 import { Downloads, OfflineDownloads } from "@/pages/Downloads";
 import { OfflineWatch } from "@/pages/OfflineWatch";
 import { RemoteListener } from "@/components/remote/RemoteListener";
+import { RequestToasts } from "@/components/hook/RequestToasts";
 import { registerServiceWorker, syncPositions } from "@/lib/offline/downloads";
 import { RouteErrorBoundary } from "@/components/layout/RouteErrorBoundary";
 import { LoadingState } from "@/components/ui/PageState";
+import { viewingPages } from "@/lib/pages";
+import { bounceToLogin, loginPath } from "@/fog-ui/fog/return-to";
 
 // The admin pages and the TV layout load when they're opened: most visits
 // (and every kid profile) never need them. So do the Grid and live streams,
 // and signing in (with its passkey library): a signed-in visit never needs that.
 // Downloads stay in the first load — they play with no network to fetch a page.
 // (Live and Pair wait in the shell's own Suspense, as Settings does.)
+const Library = lazy(() => viewingPages.Library().then((module) => ({ default: module.Library })));
+const Notifications = lazy(() => viewingPages.Notifications().then((module) => ({ default: module.Notifications })));
+const PersonDetail = lazy(() => viewingPages.PersonDetail().then((module) => ({ default: module.PersonDetail })));
+const Collections = lazy(() => viewingPages.Collections().then((module) => ({ default: module.Collections })));
+const CollectionDetail = lazy(() => viewingPages.CollectionDetail().then((module) => ({ default: module.CollectionDetail })));
+const Playlists = lazy(() => viewingPages.Playlists().then((module) => ({ default: module.Playlists })));
+const PlaylistDetail = lazy(() => viewingPages.PlaylistDetail().then((module) => ({ default: module.PlaylistDetail })));
+const ChannelDetail = lazy(() => viewingPages.ChannelDetail().then((module) => ({ default: module.ChannelDetail })));
+const VideoDetail = lazy(() => viewingPages.VideoDetail().then((module) => ({ default: module.VideoDetail })));
+const Subscriptions = lazy(() => viewingPages.Subscriptions().then((module) => ({ default: module.Subscriptions })));
+const ClipDetail = lazy(() => viewingPages.ClipDetail().then((module) => ({ default: module.ClipDetail })));
+
 const Login = lazy(() => import("@/pages/Login").then((module) => ({ default: module.Login })));
 const SigninComplete = lazy(() => import("@/pages/SigninHandoff").then((module) => ({ default: module.SigninComplete })));
 const SigninLink = lazy(() => import("@/pages/SigninHandoff").then((module) => ({ default: module.SigninLink })));
@@ -80,11 +84,12 @@ function Deferred({ children, screen }: { children: ReactElement; screen?: strin
 }
 
 /** A 401 anywhere means the token is gone or revoked — clear and bounce to
- *  login rather than leaving the app half-authenticated. */
+ *  login rather than leaving the app half-authenticated. The page the person
+ *  was on rides along, so signing in again comes back to it. */
 function handleUnauthorized(error: unknown) {
   if (error instanceof ApiError && error.status === 401) {
     clearSession();
-    if (window.location.pathname !== "/login") window.location.href = "/login";
+    bounceToLogin();
   }
 }
 
@@ -115,14 +120,16 @@ const queryClient = new QueryClient({
   }),
 });
 
-function ProtectedRoutes() {
+export function ProtectedRoutes() {
   const { isAuthenticated } = useAuth();
-  const { pathname, search } = useLocation();
+  const { pathname, search, hash } = useLocation();
   // A TV signs in with a code, not a keyboard. Anywhere else comes back
-  // after login — a TV's QR code lands on /pair?code=… signed out.
+  // after login — a TV's QR code lands on /pair?code=… signed out. The
+  // address rides in the URL, not router state, so it survives a reload
+  // and the round trip through fog's sign-in.
   if (!isAuthenticated) {
     if (pathname.startsWith("/tv")) return <Navigate to="/tv/pair" replace />;
-    return <Navigate to="/login" state={{ from: pathname + search }} replace />;
+    return <Navigate to={loginPath(pathname + search + hash)} replace />;
   }
 
   return (
@@ -191,7 +198,8 @@ function ProfileRoutes() {
 /** Downloads play with no network, so they don't wait on the server's profile. */
 function OfflineRoute({ children }: { children: ReactElement }) {
   const { isAuthenticated } = useAuth();
-  return isAuthenticated ? children : <Navigate to="/login" replace />;
+  const { pathname, search, hash } = useLocation();
+  return isAuthenticated ? children : <Navigate to={loginPath(pathname + search + hash)} replace />;
 }
 
 export function App() {
@@ -218,9 +226,12 @@ export function App() {
             <Route path="/downloads/:id" element={<OfflineRoute><OfflineWatch /></OfflineRoute>} />
             <Route path="/*" element={<ProtectedRoutes />} />
           </Routes>
+          {/* Above the routes: the full-screen players are outside the app shell.
+              Inside the router: a request's toast links to what arrived. */}
+          <Toasts>
+            <RequestToasts />
+          </Toasts>
         </BrowserRouter>
-        {/* Above the routes: the full-screen players are outside the app shell. */}
-        <Toasts />
       </AuthProvider>
     </QueryClientProvider>
   );

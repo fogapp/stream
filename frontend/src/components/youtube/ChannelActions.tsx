@@ -39,7 +39,7 @@ function ChannelActionList({ channel, onHidden, close }: { channel: ChannelListI
   if (confirmingHide && hiding) {
     return (
       <>
-        <ActionMenuItem icon={<ArrowLeft className="h-4 w-4" aria-hidden />} onSelect={() => setConfirmingHide(false)} autoFocus>
+        <ActionMenuItem icon={<ArrowLeft className="h-4 w-4" aria-hidden />} onSelect={() => setConfirmingHide(false)} keepOpen autoFocus>
           Back
         </ActionMenuItem>
         <ActionMenuSeparator label={`Hide from ${hiding.profileName} everywhere?`} />
@@ -127,7 +127,7 @@ function ChannelActionList({ channel, onHidden, close }: { channel: ChannelListI
         </ActionMenuItem>
       ) : null}
       {hiding ? (
-        <ActionMenuItem icon={<Ban className="h-4 w-4" aria-hidden />} onSelect={() => setConfirmingHide(true)}>
+        <ActionMenuItem icon={<Ban className="h-4 w-4" aria-hidden />} onSelect={() => setConfirmingHide(true)} keepOpen>
           Hide from me…
         </ActionMenuItem>
       ) : null}

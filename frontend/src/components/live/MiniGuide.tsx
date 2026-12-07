@@ -1,7 +1,6 @@
 import { useMemo, useRef, useState } from "react";
-import { Link } from "react-router-dom";
 import { GuideGrid } from "@/components/live/GuideGrid";
-import { Button } from "@/components/ui/Button";
+import { Button, RouteButton } from "@/components/ui/Button";
 import { fromTv } from "@/lib/tv";
 import { airingAt, floorTo, HALF_HOUR, mergeGuides, type Focus, type Geometry } from "@/lib/guideLayout";
 import type { Airing, Guide, GuideStation } from "@/types";
@@ -51,11 +50,9 @@ export function MiniGuide({
     >
       <div className="flex items-center gap-2">
         <p className="mr-auto text-sm font-medium">What's on</p>
-        <Link to={fromTv() ? "/tv/live" : "/live"}>
-          <Button size="sm" variant="ghost">
-            Full guide
-          </Button>
-        </Link>
+        <RouteButton to={fromTv() ? "/tv/live" : "/live"} size="sm" variant="ghost">
+          Full guide
+        </RouteButton>
         <Button size="sm" variant="secondary" onClick={onClose}>
           Close
         </Button>

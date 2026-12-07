@@ -17,6 +17,12 @@ test.afterEach(async ({ page, session }) => {
 });
 
 /** Settings › Profiles › the profile's page › Delete. */
+// Switch profile is in the account menu, under the dock's avatar.
+async function openPicker(page: Page) {
+  await page.getByRole("button", { name: /^Account: / }).click();
+  await page.getByRole("menuitem", { name: "Switch profile" }).click();
+}
+
 async function deleteProfile(page: Page, name: string) {
   await page.goto("/settings?tab=profiles");
   await page.getByRole("listitem").filter({ hasText: name }).getByRole("button").click();
@@ -38,7 +44,7 @@ test("a PIN'd profile is chosen on the picker with its PIN, and switching change
   await page.getByRole("button", { name: "Create profile" }).click();
   await expect(page.getByText("Kids", { exact: true })).toBeVisible();
 
-  await page.getByRole("button", { name: /Switch profile/ }).click();
+  await openPicker(page);
   await expect(page.getByRole("heading", { name: "Who’s watching?" })).toBeVisible();
   await page.getByRole("button", { name: /Kids/ }).click();
   await page.keyboard.type("1111");
@@ -47,13 +53,13 @@ test("a PIN'd profile is chosen on the picker with its PIN, and switching change
   await page.keyboard.type("2468");
   await page.getByRole("button", { name: "OK" }).click();
 
-  await expect(page.getByRole("button", { name: /Kids.*Switch profile/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Account: Kids" })).toBeVisible();
   await page.goto("/");
   // Kids has watched nothing: no Continue watching.
   await expect(page.getByRole("heading", { name: "Continue watching" })).toHaveCount(0);
 
   // Back to the household's profile, and tidy up.
-  await page.getByRole("button", { name: /Switch profile/ }).click();
+  await openPicker(page);
   await page.getByRole("listitem").filter({ hasNot: page.getByText("Kids") }).getByRole("button").first().click();
   await expect(page.getByRole("heading", { name: "Continue watching" })).toBeVisible();
   await deleteProfile(page, "Kids");
@@ -69,15 +75,17 @@ test("a kid profile sees only what fits its ceiling or is tagged for it, and no 
   await expect(page.getByRole("listitem").filter({ hasText: "Little one" })).toContainText("Kid");
 
   const switchTo = async (name: RegExp) => {
-    await page.getByRole("button", { name: /Switch profile/ }).click();
+    await openPicker(page);
     await page.getByRole("button", { name }).click();
-    await expect(page.getByRole("button", { name: /Switch profile/ })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Account: / })).toBeVisible();
   };
 
   // The seed's films have no rating yet: a kid with a ceiling sees none of them.
   await switchTo(/Little one/);
   const nav = page.getByRole("navigation");
   await expect(nav.getByRole("link", { name: "Settings" })).toHaveCount(0);
+  // No cog in the dock either: a kid profile gets the watching, not the running.
+  await expect(page.getByRole("button", { name: /^Settings/ })).toHaveCount(0);
   await nav.getByRole("link", { name: "Movies" }).click();
   await expect(page.getByText("Nothing here yet")).toBeVisible();
   await page.goto("/settings");

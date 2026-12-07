@@ -90,7 +90,7 @@ RSpec.describe "Burning in picture subtitles" do
     joined = File.join(@cache, "burned.mp4")
     File.open(joined, "wb") do |out|
       out.write(File.binread(web.init))
-      web.plan.segments.each_index { |index| out.write(File.binread(web.segment(index))) }
+      Playback::SegmentPlan.for(stream).segments.each_index { |index| out.write(File.binread(web.segment(index))) }
     end
     expect(brightness(joined, 1.5)).to be > 150
     expect(brightness(joined, 4.5)).to be < 40

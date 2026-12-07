@@ -199,10 +199,12 @@ RSpec.describe "Library tools", type: :request do
     end
 
     it "refreshes a title's metadata on request" do
-      movie = Movie.create!(household: household, library: create_library(household: household, roots: build_root), title: "Heat")
+      configure_tmdb(household)
+      movie = Movie.create!(household: household, library: create_library(household: household, roots: build_root), title: "Heat",
+        tmdb_id: 949, match_state: "matched")
       post "/api/v1/metadata/movie/#{movie.id}/refresh", headers: headers
       expect(response).to have_http_status(:accepted)
-      expect(RefreshMetadataJob).to have_been_enqueued.with("Movie", movie.id)
+      expect(RefreshMetadataJob).to have_been_enqueued.with("Movie", movie.id, seasons: true)
     end
   end
 

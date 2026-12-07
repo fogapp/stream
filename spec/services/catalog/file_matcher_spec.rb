@@ -209,6 +209,22 @@ RSpec.describe Catalog::FileMatcher do
       expect(Edition.count).to eq(2)
     end
 
+    it "reads the season again for an episode TMDB hadn't listed when it was first read" do
+      configure_tmdb(household)
+      stub_tmdb("/search/tv", { "results" => [ { "id" => 95_396, "name" => "Severance", "first_air_date" => "2022-02-17" } ] })
+      stub_tmdb("/tv/95396", tmdb_show(id: 95_396, name: "Severance", date: "2022-02-17"))
+      stub_tmdb("/tv/95396/season/1", tmdb_season(1, { 1 => "Good News About Hell" }))
+      match(probed_file(shows, "Severance (2022)/Season 1/Severance.S01E01.mkv"))
+
+      season = stub_tmdb("/tv/95396/season/1", tmdb_season(1, { 1 => "Good News About Hell", 2 => "Half Loop" }))
+      match(probed_file(shows, "Severance (2022)/Season 1/Severance.S01E02.mkv"))
+      match(probed_file(shows, "Severance (2022)/Season 1/Severance.S01E02.1080p.mkv"))
+
+      # Once for each episode that was new to it; not again for a second copy.
+      expect(Show.sole.episodes.map(&:title)).to eq([ "Good News About Hell", "Half Loop" ])
+      expect(season).to have_been_requested.twice
+    end
+
     it "matches the show once, fills the season from TMDB once, and links files to real episodes" do
       configure_tmdb(household)
       stub_tmdb("/search/tv", { "results" => [ { "id" => 95_396, "name" => "Severance", "first_air_date" => "2022-02-17" } ] })

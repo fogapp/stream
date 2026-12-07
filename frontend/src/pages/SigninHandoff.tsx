@@ -13,6 +13,7 @@ import { Card, CardBody } from "@/components/ui/Card";
 import { FormError } from "@/components/ui/Form";
 import { Input } from "@/components/ui/Input";
 import { LoadingState } from "@/components/ui/PageState";
+import { safeReturnPath } from "@/fog-ui/fog/return-to";
 import type { SessionResponse } from "@/types";
 
 /** The fragment the sign-in callback left, read once and cleared from the
@@ -21,16 +22,6 @@ function takeFragment(): URLSearchParams {
   const params = new URLSearchParams(window.location.hash.slice(1));
   window.history.replaceState(null, "", window.location.pathname);
   return params;
-}
-
-/** Only a path on this host: the fragment is the browser's to tamper with. */
-function safePath(raw: string | null): string {
-  return raw &&
-    raw.startsWith("/") &&
-    !raw.startsWith("//") &&
-    !raw.includes("\\")
-    ? raw
-    : "/";
 }
 
 /** /auth/complete — fog sent the person back signed in; trade the one-time
@@ -54,7 +45,7 @@ export function SigninComplete() {
       .post<SessionResponse>("/handoff", { handoff })
       .then((session) => {
         adoptSession(session);
-        setTo(safePath(params.get("return_to")));
+        setTo(safeReturnPath(params.get("return_to")));
       })
       .catch((caught) =>
         setError(
@@ -122,7 +113,7 @@ export function SigninLink() {
       adoptSession(
         await api.post<SessionResponse>("/handoff", { handoff: data.handoff }),
       );
-      setTo(safePath(data.return_to ?? null));
+      setTo(safeReturnPath(data.return_to ?? null));
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "That didn't work.");
     } finally {

@@ -1,12 +1,12 @@
 import { useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "react-router-dom";
 import { Check, CircleAlert, Eye, EyeOff, Pencil, Play } from "lucide-react";
-import { api } from "@/api/client";
 import { formatBytes } from "@/lib/bytes";
 import { formatRuntime } from "@/lib/format";
 import { keys } from "@/lib/queryKeys";
-import { refreshWatched } from "@/lib/watched";
+import { movieQuery } from "@/lib/queries";
+import { useSetWatched } from "@/hooks/useSetWatched";
 import { CastRow } from "@/components/viewing/CastRow";
 import { Extras } from "@/components/viewing/Extras";
 import { MoreLikeThis } from "@/components/viewing/MoreLikeThis";
@@ -16,10 +16,9 @@ import { AddToPlaylist } from "@/components/viewing/AddToPlaylist";
 import { WatchLaterButton } from "@/components/viewing/WatchLaterButton";
 import { DownloadButton } from "@/components/viewing/DownloadButton";
 import { TrailerButton } from "@/components/viewing/TrailerButton";
-import { ArtworkPicker } from "@/components/viewing/ArtworkPicker";
 import { StarRating } from "@/components/viewing/StarRating";
 import { AddToCollection, PartOf } from "@/components/viewing/CollectionLinks";
-import { MetadataEditor, MOVIE_FIELDS } from "@/components/viewing/MetadataEditor";
+import { ArtworkPicker, MetadataEditor } from "@/components/viewing/lazyEditors";
 import { useAuth } from "@/hooks/useAuth";
 import { Hero } from "@/components/viewing/Hero";
 import { PlayButtons } from "@/components/viewing/PlayButton";
@@ -32,7 +31,7 @@ import type { MovieDetail as Movie, Version } from "@/types";
 /** A film's page (PROPOSAL §7.2). */
 export function MovieDetail() {
   const { id = "" } = useParams();
-  const movie = useQuery({ queryKey: keys.movies.detail(id), queryFn: ({ signal }) => api.get<Movie>(`/movies/${id}`, { signal }) });
+  const movie = useQuery(movieQuery(id));
   return (
     <QueryState query={movie} errorMessage="Could not load this movie.">
       {(detail) => <MoviePage movie={detail} />}
@@ -42,10 +41,7 @@ export function MovieDetail() {
 
 function MoviePage({ movie }: { movie: Movie }) {
   const queryClient = useQueryClient();
-  const toggle = useMutation({
-    mutationFn: () => api.post("/watch_states", { playable_type: "movie", playable_id: movie.id, watched: !movie.watched }),
-    onSuccess: () => refreshWatched(queryClient, { kind: "movie", id: movie.id, watched: !movie.watched }),
-  });
+  const toggle = useSetWatched();
   const playable = movie.versions.some((version) => version.playable);
   const { user } = useAuth();
   const admin = user?.role === "admin";
@@ -82,7 +78,7 @@ function MoviePage({ movie }: { movie: Movie }) {
               {movie.versions[0]?.unplayable_reason ?? "No readable file"}
             </p>
           )}
-          <Button size="lg" variant="ghost" onClick={() => toggle.mutate()} disabled={toggle.isPending}>
+          <Button size="lg" variant="ghost" onClick={() => toggle.mutate({ item: movie, watched: !movie.watched })} disabled={toggle.isPending}>
             {movie.watched ? <EyeOff className="h-4 w-4" aria-hidden /> : <Eye className="h-4 w-4" aria-hidden />}
             {movie.watched ? "Mark unwatched" : "Mark watched"}
           </Button>
@@ -112,7 +108,6 @@ function MoviePage({ movie }: { movie: Movie }) {
             <MetadataEditor
               kind="movie"
               id={movie.id}
-              fields={MOVIE_FIELDS}
               values={movie as unknown as Record<string, unknown>}
               locked={movie.locked_fields}
               onSaved={() => {

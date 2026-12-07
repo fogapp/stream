@@ -483,9 +483,6 @@ class TranscodeNode
     def extract_associated(association); end
 
     sig { params(args: T.untyped, blk: T.untyped).returns(PrivateAssociationRelation) }
-    def fog(*args, &blk); end
-
-    sig { params(args: T.untyped, blk: T.untyped).returns(PrivateAssociationRelation) }
     def from(*args, &blk); end
 
     sig { params(args: T.untyped, blk: T.untyped).returns(PrivateAssociationRelationGroupChain) }
@@ -544,6 +541,9 @@ class TranscodeNode
 
     sig { params(args: T.untyped, blk: T.untyped).returns(PrivateAssociationRelation) }
     def order(*args, &blk); end
+
+    sig { params(args: T.untyped, blk: T.untyped).returns(PrivateAssociationRelation) }
+    def pooled(*args, &blk); end
 
     sig { params(args: T.untyped, blk: T.untyped).returns(PrivateAssociationRelation) }
     def preload(*args, &blk); end
@@ -783,51 +783,6 @@ class TranscodeNode
 
     sig { void }
     def encoder_will_change!; end
-
-    sig { returns(T.nilable(::String)) }
-    def fog_pool; end
-
-    sig { params(value: T.nilable(::String)).returns(T.nilable(::String)) }
-    def fog_pool=(value); end
-
-    sig { returns(T::Boolean) }
-    def fog_pool?; end
-
-    sig { returns(T.nilable(::String)) }
-    def fog_pool_before_last_save; end
-
-    sig { returns(T.untyped) }
-    def fog_pool_before_type_cast; end
-
-    sig { returns(T::Boolean) }
-    def fog_pool_came_from_user?; end
-
-    sig { returns(T.nilable([T.nilable(::String), T.nilable(::String)])) }
-    def fog_pool_change; end
-
-    sig { returns(T.nilable([T.nilable(::String), T.nilable(::String)])) }
-    def fog_pool_change_to_be_saved; end
-
-    sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
-    def fog_pool_changed?(from: T.unsafe(nil), to: T.unsafe(nil)); end
-
-    sig { returns(T.nilable(::String)) }
-    def fog_pool_in_database; end
-
-    sig { returns(T.nilable([T.nilable(::String), T.nilable(::String)])) }
-    def fog_pool_previous_change; end
-
-    sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
-    def fog_pool_previously_changed?(from: T.unsafe(nil), to: T.unsafe(nil)); end
-
-    sig { returns(T.nilable(::String)) }
-    def fog_pool_previously_was; end
-
-    sig { returns(T.nilable(::String)) }
-    def fog_pool_was; end
-
-    sig { void }
-    def fog_pool_will_change!; end
 
     sig { returns(::String) }
     def id; end
@@ -1099,6 +1054,51 @@ class TranscodeNode
     sig { void }
     def optimize_will_change!; end
 
+    sig { returns(T.nilable(::String)) }
+    def pool; end
+
+    sig { params(value: T.nilable(::String)).returns(T.nilable(::String)) }
+    def pool=(value); end
+
+    sig { returns(T::Boolean) }
+    def pool?; end
+
+    sig { returns(T.nilable(::String)) }
+    def pool_before_last_save; end
+
+    sig { returns(T.untyped) }
+    def pool_before_type_cast; end
+
+    sig { returns(T::Boolean) }
+    def pool_came_from_user?; end
+
+    sig { returns(T.nilable([T.nilable(::String), T.nilable(::String)])) }
+    def pool_change; end
+
+    sig { returns(T.nilable([T.nilable(::String), T.nilable(::String)])) }
+    def pool_change_to_be_saved; end
+
+    sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
+    def pool_changed?(from: T.unsafe(nil), to: T.unsafe(nil)); end
+
+    sig { returns(T.nilable(::String)) }
+    def pool_in_database; end
+
+    sig { returns(T.nilable([T.nilable(::String), T.nilable(::String)])) }
+    def pool_previous_change; end
+
+    sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
+    def pool_previously_changed?(from: T.unsafe(nil), to: T.unsafe(nil)); end
+
+    sig { returns(T.nilable(::String)) }
+    def pool_previously_was; end
+
+    sig { returns(T.nilable(::String)) }
+    def pool_was; end
+
+    sig { void }
+    def pool_will_change!; end
+
     sig { void }
     def restore_capabilities!; end
 
@@ -1110,9 +1110,6 @@ class TranscodeNode
 
     sig { void }
     def restore_encoder!; end
-
-    sig { void }
-    def restore_fog_pool!; end
 
     sig { void }
     def restore_id!; end
@@ -1131,6 +1128,9 @@ class TranscodeNode
 
     sig { void }
     def restore_optimize!; end
+
+    sig { void }
+    def restore_pool!; end
 
     sig { void }
     def restore_token_digest!; end
@@ -1164,12 +1164,6 @@ class TranscodeNode
 
     sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
     def saved_change_to_encoder?(from: T.unsafe(nil), to: T.unsafe(nil)); end
-
-    sig { returns(T.nilable([T.nilable(::String), T.nilable(::String)])) }
-    def saved_change_to_fog_pool; end
-
-    sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
-    def saved_change_to_fog_pool?(from: T.unsafe(nil), to: T.unsafe(nil)); end
 
     sig { returns(T.nilable([::String, ::String])) }
     def saved_change_to_id; end
@@ -1206,6 +1200,12 @@ class TranscodeNode
 
     sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
     def saved_change_to_optimize?(from: T.unsafe(nil), to: T.unsafe(nil)); end
+
+    sig { returns(T.nilable([T.nilable(::String), T.nilable(::String)])) }
+    def saved_change_to_pool; end
+
+    sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
+    def saved_change_to_pool?(from: T.unsafe(nil), to: T.unsafe(nil)); end
 
     sig { returns(T.nilable([::String, ::String])) }
     def saved_change_to_token_digest; end
@@ -1373,9 +1373,6 @@ class TranscodeNode
     def will_save_change_to_encoder?(from: T.unsafe(nil), to: T.unsafe(nil)); end
 
     sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
-    def will_save_change_to_fog_pool?(from: T.unsafe(nil), to: T.unsafe(nil)); end
-
-    sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
     def will_save_change_to_id?(from: T.unsafe(nil), to: T.unsafe(nil)); end
 
     sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
@@ -1392,6 +1389,9 @@ class TranscodeNode
 
     sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
     def will_save_change_to_optimize?(from: T.unsafe(nil), to: T.unsafe(nil)); end
+
+    sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
+    def will_save_change_to_pool?(from: T.unsafe(nil), to: T.unsafe(nil)); end
 
     sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
     def will_save_change_to_token_digest?(from: T.unsafe(nil), to: T.unsafe(nil)); end
@@ -1439,9 +1439,6 @@ class TranscodeNode
 
     sig { params(association: Symbol).returns(T::Array[T.untyped]) }
     def extract_associated(association); end
-
-    sig { params(args: T.untyped, blk: T.untyped).returns(PrivateRelation) }
-    def fog(*args, &blk); end
 
     sig { params(args: T.untyped, blk: T.untyped).returns(PrivateRelation) }
     def from(*args, &blk); end
@@ -1502,6 +1499,9 @@ class TranscodeNode
 
     sig { params(args: T.untyped, blk: T.untyped).returns(PrivateRelation) }
     def order(*args, &blk); end
+
+    sig { params(args: T.untyped, blk: T.untyped).returns(PrivateRelation) }
+    def pooled(*args, &blk); end
 
     sig { params(args: T.untyped, blk: T.untyped).returns(PrivateRelation) }
     def preload(*args, &blk); end

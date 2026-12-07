@@ -48,7 +48,7 @@ export function rememberSubtitle(track: SubtitleTrack | null) {
 }
 
 /** How long a track still being taken out of its file is waited for, at most. */
-export const SUBTITLE_PATIENCE_MS = 15 * 60_000;
+const SUBTITLE_PATIENCE_MS = 15 * 60_000;
 
 /**
  * Resolves once the track at `url` can be fetched (docs/APPLETV_STALLS.md ›

@@ -1,4 +1,5 @@
 import type { AnchorHTMLAttributes, ButtonHTMLAttributes } from "react";
+import { Link, type LinkProps } from "react-router-dom";
 import { cn } from "@/lib/cn";
 
 /**
@@ -49,4 +50,18 @@ interface ButtonLinkProps extends AnchorHTMLAttributes<HTMLAnchorElement> {
 /** A link to another site that looks like a Button, opened in a new tab. */
 export function ButtonLink({ variant = "primary", size = "md", className, ...props }: ButtonLinkProps) {
   return <a target="_blank" rel="noopener noreferrer" className={buttonClasses(variant, size, className)} {...props} />;
+}
+
+interface RouteButtonProps extends LinkProps {
+  variant?: ButtonVariant;
+  size?: ButtonSize;
+}
+
+/**
+ * A link to a page of this app that looks like a Button: one element and
+ * one tab stop, where a <Link> around a <Button> was a button inside an
+ * anchor (invalid HTML, and two stops on the way past it).
+ */
+export function RouteButton({ variant = "primary", size = "md", className, ...props }: RouteButtonProps) {
+  return <Link className={buttonClasses(variant, size, typeof className === "string" ? className : undefined)} {...props} />;
 }

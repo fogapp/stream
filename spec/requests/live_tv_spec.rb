@@ -317,14 +317,30 @@ RSpec.describe "Grid", type: :request do
       expect(session.playback_events).to be_empty
       expect(PlaybackSession.watched).to be_empty
 
+      allow(Playback::Signal).to receive(:watching)
       post "/api/v1/playback_sessions/#{session.id}/watch", params: { position: 12.5 }, headers: headers
       expect(response).to have_http_status(:no_content)
       expect(session.reload).to have_attributes(standby: false, joined_at_seconds: 12.5)
+      # Played directly: no run of the transcoder's to tell.
+      expect(Playback::Signal).not_to have_received(:watching)
       expect(session.playback_events.sole).to have_attributes(kind: "start", position_seconds: 12.5)
 
       post json_events_url(session), params: { events: [ { kind: "tune", position: 12.5, detail: { ms: 14, ready: true } } ] }, as: :json
       get "/api/v1/playback_decisions/summary", headers: auth_headers(admin)
       expect(json["channel_changes"]).to include("count" => 1, "ready" => 1, "median_ms" => 14)
+    end
+
+    it "tells the transcoder when a streamed channel tuned ahead is switched to, so its run stops reading at real time" do
+      airing(Time.current - 3.seconds, 3600)
+      post "/api/v1/playback_sessions", params: { station_id: station.id, standby: true }, headers: headers
+      session = PlaybackSession.find(json["id"])
+      session.update_columns(method: PlaybackSession::Method::Remux.serialize)
+      allow(Playback::Signal).to receive(:watching)
+
+      post "/api/v1/playback_sessions/#{session.id}/watch", params: { position: 12.5 }, headers: headers
+      post "/api/v1/playback_sessions/#{session.id}/watch", params: { position: 13.0 }, headers: headers
+      # Once: the second finds it on screen already.
+      expect(Playback::Signal).to have_received(:watching).with(session.id).once
     end
 
     it "times each program giving way to the next, for the Playback decisions page" do

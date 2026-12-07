@@ -56,8 +56,31 @@ export function refreshWatched(queryClient: QueryClient, changed?: Changed) {
       );
     }
   }
-  for (const key of MOVED) {
-    void queryClient.invalidateQueries({ queryKey: key, predicate: (query) => !isWall(query) });
-    void queryClient.invalidateQueries({ queryKey: key, predicate: isWall, refetchType: "none" });
+  invalidateSparingWalls(queryClient, MOVED);
+}
+
+/**
+ * Invalidates these keys, refetching what's on screen — except an endless
+ * wall, which would ask again for every page loaded so far (fifteen pages
+ * deep into A–Z is fifteen requests, each time anything arrives). A wall is
+ * only marked stale: it's fetched afresh the next time it's opened or looked
+ * at again.
+ */
+export function invalidateSparingWalls(queryClient: QueryClient, queryKeys: readonly (readonly unknown[])[]) {
+  for (const queryKey of queryKeys) {
+    void queryClient.invalidateQueries({ queryKey, predicate: (query) => !isWall(query) });
+    void queryClient.invalidateQueries({ queryKey, predicate: isWall, refetchType: "none" });
+  }
+}
+
+/** Takes one title's card off every loaded wall, where it is: a title hidden from the profile. */
+export function dropFromWalls(queryClient: QueryClient, item: { kind: string; id: string }) {
+  for (const query of queryClient.getQueryCache().findAll({ predicate: isWall })) {
+    queryClient.setQueryData<{ pages: unknown[] }>(query.queryKey, (data) =>
+      data && {
+        ...data,
+        pages: data.pages.map((page) => (Array.isArray(page) ? page.filter((card: Card) => !(card.id === item.id && card.kind === item.kind)) : page)),
+      },
+    );
   }
 }

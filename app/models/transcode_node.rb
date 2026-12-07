@@ -9,9 +9,9 @@ class TranscodeNode < ApplicationRecord
   extend T::Sig
 
   PREFIX = "streamnode_"
-  # A transcoder fog provides stands for a pool of machines, so its room
+  # A transcoder think provides stands for a pool of machines, so its room
   # can pass a single worker's.
-  FOG_MAX_SESSIONS = 64
+  POOL_MAX_SESSIONS = 64
   # A node that hasn't polled in this long is offline: nothing new goes to
   # it, and what it was running is taken back.
   ONLINE = T.let(15.seconds, ActiveSupport::Duration)
@@ -25,13 +25,13 @@ class TranscodeNode < ApplicationRecord
   has_many :playback_sessions, dependent: :nullify
 
   validates :name, presence: true, length: { maximum: 80 }
-  validates :max_sessions, numericality: { in: 1..8 }, unless: :fog?
-  validates :max_sessions, numericality: { in: 0..FOG_MAX_SESSIONS }, if: :fog?
+  validates :max_sessions, numericality: { in: 1..8 }, unless: :pooled?
+  validates :max_sessions, numericality: { in: 0..POOL_MAX_SESSIONS }, if: :pooled?
 
   scope :enabled, -> { where(enabled: true) }
-  # Transcoders fog provides (fog-compute/1, FogComputeController): one per
-  # pool of machines paired with fog, never a machine of its own.
-  scope :fog, -> { where.not(fog_pool: nil) }
+  # Transcoders think provides (Playback::ThinkLink): one per pool of the
+  # household's machines, never a machine of its own.
+  scope :pooled, -> { where.not(pool: nil) }
   scope :online, -> { enabled.where(last_seen_at: ONLINE.ago..) }
 
   sig { params(name: String).returns(Generated) }
@@ -41,26 +41,34 @@ class TranscodeNode < ApplicationRecord
     Generated.new(node: node, token: token)
   end
 
-  # fog's transcoder for a pool: the one it introduced before, or a new
-  # one. Its token is never handed out; fog authenticates as itself.
+  # The transcoder for one of think's pools: the one met before, or a new
+  # one. Its token is never handed out: nothing polls with it.
   sig { params(pool: String, name: String).returns(TranscodeNode) }
-  def self.for_fog_pool(pool, name:)
-    find_by(fog_pool: pool) || generate(name: name.first(80)).node.tap { |node| node.update!(fog_pool: pool, max_sessions: 0) }
+  def self.for_pool(pool, name:)
+    find_by(pool: pool) || generate(name: name.first(80)).node.tap { |node| node.update!(pool: pool, max_sessions: 0) }
   rescue ActiveRecord::RecordNotUnique
-    find_by!(fog_pool: pool)
+    find_by!(pool: pool)
   end
 
   sig { returns(T::Boolean) }
-  def fog? = fog_pool.present?
+  def pooled? = pool.present?
 
-  # The room fog last said its pool has for Stream, per class; a worker
+  # The room think last said its pool has for Stream, per class; a worker
   # has none to say, so always room as far as this goes.
   sig { params(klass: String).returns(Integer) }
-  def fog_free(klass)
-    return FOG_MAX_SESSIONS unless fog?
+  def pool_free(klass)
+    return POOL_MAX_SESSIONS unless pooled?
 
     free = capabilities["free"]
     free.is_a?(Hash) ? free[klass].to_i : 0
+  end
+
+  # All the room think last said its pool would have idle, per class; none
+  # for a worker, which isn't in one.
+  sig { params(klass: String).returns(Integer) }
+  def pool_capacity(klass)
+    capacity = pooled? ? capabilities["capacity"] : nil
+    capacity.is_a?(Hash) ? capacity[klass].to_i.clamp(0, POOL_MAX_SESSIONS) : 0
   end
 
   sig { params(token: String).returns(String) }

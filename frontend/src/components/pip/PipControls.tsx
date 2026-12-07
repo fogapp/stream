@@ -50,10 +50,10 @@ export function PipControls({
           <p className="min-w-0 flex-1 truncate px-1 text-sm font-semibold text-foreground drop-shadow" title={subtitle ? `${title} · ${subtitle}` : title}>
             {title}
           </p>
-          <IconButton label="Swap pictures (x)" className={MINI_BUTTON} onClick={onSwap}>
+          <IconButton label="Swap pictures (x)" tooltip={false} className={MINI_BUTTON} onClick={onSwap}>
             <ArrowLeftRight className="h-4 w-4" aria-hidden />
           </IconButton>
-          <IconButton label="Close picture in picture" className={MINI_BUTTON} onClick={onClose}>
+          <IconButton label="Close picture in picture" tooltip={false} className={MINI_BUTTON} onClick={onClose}>
             <X className="h-4 w-4" aria-hidden />
           </IconButton>
         </div>

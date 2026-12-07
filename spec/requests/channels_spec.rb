@@ -36,6 +36,24 @@ RSpec.describe "Channels", type: :request do
     expect(json["videos"].map { |v| v["title"] }).to eq([ "Dishwashers" ])
   end
 
+  it "pages a channel's videos on their own, sorted and filtered as the channel's page, and leaves them off the channel when asked" do
+    watched = video("Toasters", Date.new(2020, 1, 1))
+    video("Dishwashers", Date.new(2024, 1, 1))
+    video("Ovens", Date.new(2022, 1, 1))
+    Playback::Progress.mark(profile, watched, watched: true)
+
+    get "/api/v1/channels/#{channel.id}/videos", params: { per: 2 }, headers: headers
+    expect(json.map { |v| v["title"] }).to eq([ "Dishwashers", "Ovens" ])
+    expect(response.headers["X-Total-Count"]).to eq("3")
+    get "/api/v1/channels/#{channel.id}/videos", params: { per: 2, page: 2 }, headers: headers
+    expect(json.map { |v| [ v["title"], v["watched"] ] }).to eq([ [ "Toasters", true ] ])
+    get "/api/v1/channels/#{channel.id}/videos", params: { sort: "oldest", unwatched: true }, headers: headers
+    expect(json.map { |v| v["title"] }).to eq([ "Ovens", "Dishwashers" ])
+
+    get "/api/v1/channels/#{channel.id}", params: { videos: false }, headers: headers
+    expect(json).to include("title" => "Technology Connections", "video_count" => 3, "videos" => [])
+  end
+
   it "shows a video's page with chapters from its description and more from the channel" do
     main = video("Dishwashers", Date.new(2024, 1, 1), description: "0:00 Hi\n1:00 Soap\n2:00 Bye")
     video("Toasters", Date.new(2020, 1, 1))

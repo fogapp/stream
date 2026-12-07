@@ -1,8 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from "react";
 import { matchPath, useLocation, useNavigate } from "react-router-dom";
 import { api, apiErrorMessage } from "@/api/client";
-import { prefetchedSessions, pressedTitle } from "@/lib/prefetch";
-import { Player } from "@/components/player/Player";
+import { PRESS_FRESH_MS, prefetchedSessions, pressedTitle } from "@/lib/prefetch";
+import { ProvidedPlayer } from "@/components/player/ProvidedPlayer";
 import { ResumeCard } from "@/components/player/ResumeCard";
 import { useAnchorBox } from "@/components/player/anchor";
 import { LivePicture } from "@/components/pip/LivePicture";
@@ -13,7 +13,7 @@ import { markRequested, requestedAt, type StartMark } from "@/components/player/
 import { useLatest } from "@/hooks/useLatest";
 import { usePlayQueue } from "@/hooks/usePlayQueue";
 import { useResumeOffer } from "@/hooks/useResumeOffer";
-import { isTypingTarget } from "@/lib/keys";
+import { isTypingTarget, notAShortcut } from "@/lib/keys";
 import { storedSize, storeSize, type PlayerSize } from "@/lib/playerSize";
 import { liveHandoff } from "@/lib/liveHandoff";
 import { createSession, readyInMs, releaseSession } from "@/lib/playbackSession";
@@ -113,9 +113,13 @@ const PlaybackStateContext = createContext<PlaybackState | null>(null);
 const PlaybackActionsContext = createContext<PlaybackActions | null>(null);
 const PlayingTitleContext = createContext<PlayingTitle | null | undefined>(undefined);
 
-/** Prefetched sessions are for a title in a context: alone, or in a playlist. */
-function prefetchKey(kind: PlayableKind, id: string, playlistId?: string | null) {
-  return `${kind}:${id}:${playlistId ?? ""}`;
+/**
+ * Prefetched sessions are for a title in a context: alone, or in a
+ * playlist, and from where it was left or from the top — the server warms
+ * the transcoder where the session starts, so the two aren't the same one.
+ */
+function prefetchKey(kind: PlayableKind, id: string, playlistId?: string | null, fromStart = false) {
+  return `${kind}:${id}:${playlistId ?? ""}${fromStart ? ":start" : ""}`;
 }
 
 /** Where the player for this title lives. */
@@ -279,8 +283,12 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
         load(kind, id, again(), () => startAt, again);
         return;
       }
-      const again = () => startSession(kind, id, { mediaFileId: options.mediaFileId, playlistId: options.playlistId });
-      const session = options.mediaFileId ? again() : (prefetchedSessions.take(prefetchKey(kind, id, options.playlistId)) ?? again());
+      // From the top: asked for there, so the transcoder warms at 0 rather
+      // than at the resume point it would then have to leave.
+      const start = options.fromStart ? 0 : undefined;
+      const again = () => startSession(kind, id, { start, mediaFileId: options.mediaFileId, playlistId: options.playlistId });
+      const key = prefetchKey(kind, id, options.playlistId, options.fromStart);
+      const session = options.mediaFileId ? again() : (prefetchedSessions.take(key) ?? again());
       load(kind, id, session, options.fromStart ? () => 0 : undefined, again);
     },
     [current, load, pip, cancelLoad],
@@ -292,6 +300,8 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
     forget();
     cancelLoad();
     setCurrent(null);
+    // Nothing plays on from here: whatever was warmed for next is let go.
+    prefetchedSessions.dropAll();
   }, [forget, cancelLoad]);
 
   // A press on anything that plays a title starts its session there and
@@ -300,9 +310,13 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
   // gesture that starts the shared AudioContext (P22).
   const prefetchPressed = useEffectEvent((title: NonNullable<ReturnType<typeof pressedTitle>>) => {
     if (current && current.kind === title.kind && current.id === title.id) return;
-    const key = prefetchKey(title.kind, title.id, title.playlistId);
+    const key = prefetchKey(title.kind, title.id, title.playlistId, title.fromStart);
     if (prefetchedSessions.has(key)) return;
-    prefetchedSessions.put(key, startSession(title.kind, title.id, { playlistId: title.playlistId }));
+    prefetchedSessions.put(
+      key,
+      startSession(title.kind, title.id, { playlistId: title.playlistId, start: title.fromStart ? 0 : undefined }),
+      PRESS_FRESH_MS,
+    );
   });
   useEffect(() => {
     const stopPriming = installAudioPriming();
@@ -346,6 +360,9 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!current || full || inline) setExpanded(false);
   }, [current, full, inline]);
+  // Going somewhere while it's over the page (a toast's link, the title's
+  // own): back to the corner, or the place gone to stays hidden under it.
+  useEffect(() => setExpanded(false), [location.key]);
   // Escape, while browsing with a title in the corner, closes it — unless
   // something on the page is open that Escape closes first (a dialog, a
   // menu, the navigation drawer) or the key is someone's typing. Capture
@@ -495,14 +512,18 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
   // reason. The new session takes the old one's place — main or inset — if
   // it's still there; a rung that isn't (409) rejects with why.
   const carryOn = useCallback(
-    (from: Current, place: "main" | "pip", path: "fallback" | "upgrade", body: Record<string, unknown>) =>
-      api.post<PlaybackSessionInfo | undefined>(`/playback_sessions/${from.session.id}/${path}`, body).then((info) => {
-        if (!info) return;
-        const now = performance.now();
-        const next: Current = { kind: from.kind, id: from.id, session: info, startAt: info.resume_at, mark: { requestedAt: now, answeredAt: now } };
+    (from: Current, place: "main" | "pip", path: "fallback" | "upgrade", body: Record<string, unknown>) => {
+      // Timed from the ask, so the startup it reports includes the round trip.
+      const asked = performance.now();
+      return api.post<PlaybackSessionInfo | undefined>(`/playback_sessions/${from.session.id}/${path}`, body).then((info) => {
+        if (!info) return false;
+        const mark = { requestedAt: asked, answeredAt: performance.now() };
+        const next: Current = { kind: from.kind, id: from.id, session: info, startAt: info.resume_at, mark };
         if (place === "main") setCurrent((playing) => (playing?.session.id === from.session.id ? next : playing));
         else setPip((inset) => (inset?.kind === "title" && inset.current.session.id === from.session.id ? { kind: "title", current: next } : inset));
-      }),
+        return true;
+      });
+    },
     [],
   );
 
@@ -515,8 +536,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!pip) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "x" || event.metaKey || event.ctrlKey || event.altKey) return;
-      if (isTypingTarget(event.target)) return;
+      if (event.key !== "x" || notAShortcut(event)) return;
       event.preventDefault();
       swapPip();
     };
@@ -559,6 +579,14 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
   );
   // What's queued plays before whatever the session would have offered.
   const upNext = queue.find((item) => item.id !== current?.id) ?? null;
+  // The main picture's session with what's queued as its next: the same
+  // object from render to render, so the player doesn't re-render for a
+  // navigation.
+  const currentSession = current?.session;
+  const mainSession = useMemo(
+    () => (currentSession && upNext ? { ...currentSession, next_up: upNext } : currentSession),
+    [currentSession, upNext],
+  );
 
   // The main title and the inset's, side by side and keyed by session: a
   // swap only changes each one's place, so neither picture starts over.
@@ -584,7 +612,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
       {children}
       {titles.map(({ place, playing }) =>
         place === "pip" ? (
-          <Player
+          <ProvidedPlayer
             key={playing.session.id}
             item={{ kind: playing.kind, id: playing.id }}
             session={playing.session}
@@ -608,10 +636,10 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
             onClose={closePip}
           />
         ) : (
-          <Player
+          <ProvidedPlayer
             key={playing.session.id}
             item={{ kind: playing.kind, id: playing.id }}
-            session={upNext ? { ...playing.session, next_up: upNext } : playing.session}
+            session={mainSession ?? playing.session}
             startAt={playing.startAt}
             mark={playing.mark}
             mode={mainMode}
@@ -631,6 +659,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
             onPrefetch={(next) =>
               prefetchedSessions.put(prefetchKey(next.kind, next.id, next.playlist_id), startSession(next.kind, next.id, { playlistId: next.playlist_id }))
             }
+            onDiscardPrefetch={(next) => prefetchedSessions.drop(prefetchKey(next.kind, next.id, next.playlist_id))}
             onNext={(next) => {
               dequeue(next.id);
               if (full || (inline && next.kind !== "video")) navigate(watchPath(next.kind, next.id, next.playlist_id), { replace: true });

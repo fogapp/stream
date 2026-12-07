@@ -50,6 +50,22 @@ describe("useSessionReporting", () => {
     expect(postProgress).not.toHaveBeenCalled();
   });
 
+  it("leaves a channel's play going when leavingEnds is off, and ends it only as the page closes", () => {
+    const video = { current: Object.assign(document.createElement("video"), { currentTime: 0 }) };
+    const beforeReport = vi.fn();
+    const { unmount } = renderHook(
+      () => useSessionReporting({ video, url: "/progress", playing: false, flushEvents: vi.fn(), beforeReport, leavingEnds: false }),
+      { wrapper },
+    );
+    window.dispatchEvent(new Event("pagehide"));
+    expect(beaconProgress).toHaveBeenCalledWith("/progress", expect.objectContaining({ ended: true }));
+    vi.clearAllMocks();
+    unmount();
+    expect(beaconProgress).not.toHaveBeenCalled();
+    expect(postProgress).toHaveBeenCalledWith("/progress", expect.objectContaining({ ended: false }));
+    expect(beforeReport).toHaveBeenCalledWith(video.current);
+  });
+
   it("leaves with a beacon, as ended, and whatever events are held", () => {
     const { unmount, flushEvents } = setup(false);
     unmount();

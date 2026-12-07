@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { InfiniteQueryObserver, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -30,8 +30,35 @@ describe("useCatalogVersion", () => {
 
     vi.mocked(api.get).mockResolvedValue({ version: "42.2" });
     await queryClient.refetchQueries({ queryKey: keys.catalog.version() });
-    await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: keys.home.all }));
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: keys.hook.all });
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: keys.search.all });
+    await waitFor(() => expect(invalidate).toHaveBeenCalledWith(expect.objectContaining({ queryKey: keys.home.all })));
+    expect(invalidate).toHaveBeenCalledWith(expect.objectContaining({ queryKey: keys.hook.all }));
+    expect(invalidate).toHaveBeenCalledWith(expect.objectContaining({ queryKey: keys.search.all }));
+  });
+
+  it("marks an open wall stale without asking again for every page it has loaded", async () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wall = keys.movies.list({ library_id: "lib" });
+    const pages = vi.fn().mockResolvedValue([]);
+    queryClient.setQueryData(wall, { pages: [[], [], []], pageParams: [1, 2, 3] });
+    // An observer, as if the wall were on screen: anything active-refetching would ask `pages` again.
+    const observer = new InfiniteQueryObserver(queryClient, {
+      queryKey: wall,
+      queryFn: pages,
+      initialPageParam: 1,
+      getNextPageParam: () => undefined,
+      staleTime: Infinity,
+    });
+    const unsubscribe = observer.subscribe(() => undefined);
+    vi.mocked(api.get).mockResolvedValue({ version: "1" });
+    const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
+    renderHook(() => useCatalogVersion(), { wrapper });
+    await waitFor(() => expect(queryClient.getQueryData(keys.catalog.version())).toEqual({ version: "1" }));
+
+    vi.mocked(api.get).mockResolvedValue({ version: "2" });
+    await queryClient.refetchQueries({ queryKey: keys.catalog.version() });
+
+    await waitFor(() => expect(queryClient.getQueryState(wall)?.isInvalidated).toBe(true));
+    expect(pages).not.toHaveBeenCalled();
+    unsubscribe();
   });
 });

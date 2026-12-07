@@ -10,6 +10,9 @@ module Markers
     # There's nothing to fingerprint with, or to fingerprint: nothing a
     # retry could change, so DetectMarkersJob stands down quietly.
     class Unavailable < StandardError; end
+    # This file has no sound to fingerprint: its own trouble, not the
+    # season's.
+    class NoAudio < Unavailable; end
     # ffmpeg couldn't read this file: its AnalysisRun says so.
     class ReadFailed < StandardError; end
 
@@ -50,7 +53,7 @@ module Markers
         else T.absurd(segment)
         end
       audio = file.media_streams.find { |stream| stream.kind_enum == MediaStream::Kind::Audio }
-      raise Unavailable, "no audio" if audio.nil?
+      raise NoAudio, "#{file.filename}: no audio" if audio.nil?
 
       Tempfile.create([ "fingerprint", ".raw" ]) do |out|
         result = ToolRunner.run_advancing([ "ffmpeg", "-hide_banner", "-v", "error", "-nostdin", "-nostats", "-progress", "pipe:1", "-y",
@@ -60,12 +63,39 @@ module Markers
 
         # Unsigned 32-bit points, stored signed to fit an integer column.
         points = T.cast(File.binread(out.path).unpack("l<*"), T::Array[Integer])
-        # Another season job may have read this file meanwhile: keep its print.
-        AudioFingerprint.create_or_find_by!(media_file: file, segment: segment.serialize) do |print|
-          print.offset_seconds = offset
-          print.points = points
-        end
+        store(file, segment, offset, points)
       end
     end
+
+    # A file's opening or closing minutes cut from its whole print, where
+    # that's been (or will be) read anyway: one read of the file over the
+    # share rather than three. The same points a read of just those minutes
+    # gives, give or take the last one at a cut, which is a fraction of a
+    # point's 0.12 s in.
+    sig { params(file: MediaFile, segment: AudioFingerprint::Segment, whole: AudioFingerprint).returns(AudioFingerprint) }
+    def self.from_whole(file, segment, whole)
+      points = whole.points
+      case segment
+      when AudioFingerprint::Segment::Head
+        store(file, segment, 0.0, points.first((HEAD_SECONDS / Matcher::SECONDS_PER_POINT).floor))
+      when AudioFingerprint::Segment::Tail
+        from = ([ file.duration_seconds.to_f - TAIL_SECONDS, 0.0 ].max / Matcher::SECONDS_PER_POINT).round.clamp(0, points.size)
+        store(file, segment, from * Matcher::SECONDS_PER_POINT, points.drop(from))
+      when AudioFingerprint::Segment::Whole then whole
+      else T.absurd(segment)
+      end
+    end
+
+    # Another season job may have read this file meanwhile: keep its print.
+    sig do
+      params(file: MediaFile, segment: AudioFingerprint::Segment, offset: Float, points: T::Array[Integer]).returns(AudioFingerprint)
+    end
+    def self.store(file, segment, offset, points)
+      AudioFingerprint.create_or_find_by!(media_file: file, segment: segment.serialize) do |print|
+        print.offset_seconds = offset
+        print.points = points
+      end
+    end
+    private_class_method :store
   end
 end

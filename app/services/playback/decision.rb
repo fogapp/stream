@@ -240,16 +240,19 @@ module Playback
         else "converted to H.264 #{target}p#{tonemap ? ' with tone mapping' : ''}"
         end
       @reasons << "#{problem.text} — #{deinterlace && burn.nil? ? "deinterlaced and #{outcome}" : outcome}"
+      limit = @constraints.max_height
+      @reasons << "#{target}p: this machine couldn't convert it taller as fast as it plays" if limit && target >= limit
       Video.new(index: stream.index, copy: false, codec: "h264", height: target, tonemap: tonemap, retag_hvc1: false,
         burn_subtitle: burn, deinterlace: deinterlace)
     end
 
     # How tall a conversion is made: the picture's own height, unless the
     # encoder or the screen is smaller (R6: a copy is never held to the
-    # screen — the browser scales far more cheaply than a conversion).
+    # screen — the browser scales far more cheaply than a conversion), or
+    # this machine already fell behind converting it taller (EncodeSpeed).
     sig { params(height: T.nilable(Integer)).returns(Integer) }
     def conversion_height(height)
-      target = [ height || SOFTWARE_MAX_HEIGHT, @max_height, @caps.max_height ].min
+      target = T.must([ height || SOFTWARE_MAX_HEIGHT, @max_height, @caps.max_height, @constraints.max_height ].compact.min)
       target - (target % 2)
     end
 

@@ -16,6 +16,9 @@ module ToolRunner
   DEFAULT_TIMEOUT = T.let(900, Integer)
   MAX_OUTPUT_BYTES = T.let(256 * 1024, Integer)
   # How often a streaming tool's hold is looked at (and a held one woken).
+  # Asked no more often than this however fast the tool talks: ffmpeg's
+  # -progress reports twice a second, and asking the queue database on each
+  # one was ~20k queries over one season's marker reads (Glass, 2026-11).
   HOLD_POLL = T.let(10, Integer)
   # Longer than any evening's watching: a hold this long without a break is
   # one that can't be lifted, and the read gives up as a Timeout (its job's
@@ -38,6 +41,17 @@ module ToolRunner
 
     sig { returns(T::Boolean) }
     def success? = status.zero?
+  end
+
+  # Seconds this thread's tools have spent held, all told: what an analysis
+  # step subtracts to time the work rather than the wait for an idle house
+  # (AnalysisRun::Stopwatch).
+  sig { returns(Float) }
+  def self.held_seconds = T.cast(Thread.current[:tool_runner_held_seconds] || 0.0, Float)
+
+  sig { params(seconds: Float).void }
+  def self.add_held(seconds)
+    Thread.current[:tool_runner_held_seconds] = held_seconds + seconds
   end
 
   sig { params(argv: T::Array[String], timeout: Integer, env: T::Hash[String, String]).returns(Result) }
@@ -120,6 +134,8 @@ module ToolRunner
       @pid = T.let(nil, T.nilable(Integer))
       @held_since = T.let(nil, T.nilable(Float))
       @held_for = T.let(0.0, Float)
+      @hold_answer = T.let(false, T::Boolean)
+      @hold_asked_at = T.let(nil, T.nilable(Float))
       @furthest = T.let(-1, Integer)
       @progress_at = T.let(working_now, Float)
     end
@@ -136,15 +152,14 @@ module ToolRunner
     # wait for its next line.
     sig { returns(Integer) }
     def poll
-      wanted = @hold ? holding? : false
+      wanted = @hold ? hold_wanted? : false
       if wanted && @held_since.nil?
         signal("-STOP")
         @held_since = now
         Rails.logger.info("[tool_runner] #{@tool} held while someone watches")
-      elsif !wanted && @held_since
+      elsif !wanted && (since = @held_since)
         signal("-CONT")
-        @held_for += now - @held_since
-        @held_since = nil
+        lift(since)
         Rails.logger.info("[tool_runner] #{@tool} resumed after #{@held_for.round}s held in all")
       end
       return HOLD_POLL if @held_since
@@ -180,13 +195,34 @@ module ToolRunner
     # A held tool can't exit: let it go before waiting for it to.
     sig { void }
     def release
-      return if @held_since.nil?
+      since = @held_since
+      return if since.nil?
 
       signal("-CONT")
-      @held_since = nil
+      lift(since)
     end
 
     private
+
+    sig { params(since: Float).void }
+    def lift(since)
+      held = now - since
+      @held_for += held
+      @held_since = nil
+      ToolRunner.add_held(held)
+    end
+
+    # The hold's answer, asked about every HOLD_POLL seconds. A held tool's
+    # poll comes back HOLD_POLL later, so the bar sits a little under it:
+    # otherwise a held read would wait two polls to be woken.
+    sig { returns(T::Boolean) }
+    def hold_wanted?
+      asked = @hold_asked_at
+      return @hold_answer if asked && now - asked < HOLD_POLL * 0.9
+
+      @hold_asked_at = now
+      @hold_answer = holding?
+    end
 
     sig { returns(Float) }
     def now = Process.clock_gettime(Process::CLOCK_MONOTONIC).to_f

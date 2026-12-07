@@ -12,11 +12,17 @@ module Api
 
       sig { void }
       def index
-        Playlist.watch_later_for(current_profile!)
         playlists = Playlist.where(profile: current_profile!).order(Arel.sql("system_kind IS NULL, title")).to_a
-        items = Playlist.items_for(playlists)
-        images = ArtworkSerializer.index(items.values.flatten.flat_map { |item| [ item, item.try(:show) ].compact }.uniq)
-        render json: playlists.map { |playlist| PlaylistSerializer.card(playlist, items.fetch(playlist.id), images) }
+        # Watch later is made the first time it's wanted; after that this
+        # page only reads.
+        playlists.unshift(Playlist.watch_later_for(current_profile!)) unless playlists.any?(&:watch_later?)
+        summaries = Playlist.summaries(playlists)
+        firsts = summaries.values.filter_map(&:first)
+        images = ArtworkSerializer.index(firsts.flat_map { |item| [ item, item.try(:show) ].compact }.uniq)
+        render json: playlists.map { |playlist|
+          summary = summaries.fetch(playlist.id)
+          PlaylistSerializer.card(playlist, first: summary.first, count: summary.count, images: images)
+        }
       end
 
       sig { void }
@@ -24,7 +30,7 @@ module Api
         items = playlist.items
         images = ArtworkSerializer.index(items.flat_map { |item| [ item, item.try(:show) ].compact }.uniq)
         cards = Viewing::Cards.new(current_profile!).prime(items)
-        render json: PlaylistSerializer.card(playlist, items, images).merge(
+        render json: PlaylistSerializer.card(playlist, first: items.first, count: items.size, images: images).merge(
           pinned_to_home: Array(current_profile!.home_layout["pinned"]).any? { |pin| pin["kind"] == "playlist" && pin["id"] == playlist.id },
           items: items.map { |item| cards.card(item) }
         )

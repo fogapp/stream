@@ -72,7 +72,7 @@ export function EndScreen({
             <RotateCcw className="h-4 w-4" aria-hidden />
             Replay
           </Button>
-          <IconButton label="Close" onClick={onClose}>
+          <IconButton label="Close" tooltip={false} onClick={onClose}>
             <X className="h-4 w-4" aria-hidden />
           </IconButton>
         </div>

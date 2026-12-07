@@ -5,9 +5,9 @@ import { BasketballIcon } from "@/components/basketball/BasketballIcon";
 import type { ProfileKind, UserRole } from "@/types";
 
 /** What a destination waits on before it's offered. */
-export const NAV_FEATURES = ["baseball", "basketball", "offline"] as const;
+const NAV_FEATURES = ["baseball", "basketball", "offline"] as const;
 
-export type NavFeature = (typeof NAV_FEATURES)[number];
+type NavFeature = (typeof NAV_FEATURES)[number];
 
 export type NavFeatures = Record<NavFeature, boolean>;
 
@@ -37,7 +37,7 @@ export const HOME_NAV: NavEntry = { key: "home", to: "/", label: "Home", icon: H
  * Every destination below Home and the libraries, in the sidebar's default
  * order: the sidebar and ⌘K both read this, so they offer the same places.
  */
-export const NAV: readonly NavEntry[] = [
+const NAV: readonly NavEntry[] = [
   { key: "live", to: "/live", label: "Grid", icon: RadioTower, end: false },
   // Once the household has an MLB.tv account (Settings › Integrations).
   { key: "baseball", to: "/baseball", label: "Baseball", icon: BaseballIcon, end: false, feature: "baseball" },
@@ -54,7 +54,8 @@ export const NAV: readonly NavEntry[] = [
   { key: "activity", to: "/activity", label: "Activity", icon: Activity, end: false, grownUps: true },
   // The bell, in the frame.
   { key: "notifications", to: "/notifications", label: "Notifications", icon: Bell, end: false, sidebar: false },
-  { key: "settings", to: "/settings", label: "Settings", icon: SettingsIcon, end: false, grownUps: true },
+  // The cog, in the sidebar's dock.
+  { key: "settings", to: "/settings", label: "Settings", icon: SettingsIcon, end: false, grownUps: true, sidebar: false },
 ];
 
 /** The destinations this user, on this profile, is offered. */

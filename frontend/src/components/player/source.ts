@@ -2,6 +2,7 @@ import type Hls from "hls.js/light";
 import { hlsMediaFailure, type PlayFailure } from "@/components/player/failure";
 import { islandsFrom, type Milestone } from "@/components/player/timing";
 import { watchForPicture, watchPicture } from "@/components/player/watchdog";
+import { patientAbr } from "@/components/player/patientAbr";
 
 export interface SourceHandlers {
   /** Which version of an adaptive stream is playing ("Original", "720p"). */
@@ -37,7 +38,37 @@ export interface Attached {
   detach: () => void;
   /** How far ahead to buffer from now on, in seconds (a stream through hls.js; nothing otherwise). */
   setBufferLength: (seconds: number) => void;
+  /** Whether the init segment or first fragment has been asked for and not yet answered (the transcoder is still making it). */
+  startPending: () => boolean;
 }
+
+/**
+ * How many bytes ahead the browser is asked to hold. Chrome's MediaSource
+ * keeps about 150 MB of video; a 4K original at 60–80 Mbps buffered sixty
+ * seconds ahead is several times that, and what doesn't fit comes back as
+ * bufferFullError "recoveries" and evictions.
+ */
+export const BUFFER_BYTES = 120 * 1024 * 1024;
+
+/** Seconds of buffer for a version at this bitrate: what was asked for, but never more than BUFFER_BYTES of it. */
+export function bufferSeconds(wanted: number, bitrate: number | undefined): number {
+  if (!bitrate || bitrate <= 0) return wanted;
+  return Math.max(4, Math.min(wanted, Math.floor((BUFFER_BYTES * 8) / bitrate)));
+}
+
+/**
+ * A live relay's first playlist can take as long as the server's
+ * LIVE_WAIT (20 s) to appear; hls.js's own 20 s limit raced it and asked
+ * again from nothing.
+ */
+const LIVE_PLAYLIST_POLICY = {
+  default: {
+    maxTimeToFirstByteMs: 30_000,
+    maxLoadTimeMs: 30_000,
+    timeoutRetry: { maxNumRetry: 2, retryDelayMs: 0, maxRetryDelayMs: 0 },
+    errorRetry: { maxNumRetry: 2, retryDelayMs: 1_000, maxRetryDelayMs: 8_000 },
+  },
+};
 
 /**
  * Attaches a session's source to a video element (PROPOSAL §7.3): the file
@@ -59,7 +90,10 @@ export function attachSource(
   config: { maxBufferLength?: number; live?: boolean; fallback?: boolean } = {},
 ): Attached {
   if (source.kind === "file" || nativeHls) {
-    element.src = source.url;
+    // A file starts its first range request at the resume point (a media
+    // fragment), not at byte 0 only to be moved once metadata is in.
+    // Native HLS is told where to start by the playlist (EXT-X-START).
+    element.src = source.kind === "file" && from > 0 ? `${source.url}#t=${from.toFixed(3)}` : source.url;
     // The element's own errors reach the player through onError; a picture
     // that never comes reaches nothing else.
     const stopLooking = config.fallback ? watchForPicture(element, () => handlers.onFailure({ failureClass: "decode", cause: "sound with no picture" })) : () => undefined;
@@ -70,11 +104,16 @@ export function attachSource(
         element.load();
       },
       setBufferLength: () => undefined,
+      startPending: () => false,
     };
   }
   let hls: Hls | null = null;
   let cancelled = false;
   let bufferLength = config.maxBufferLength ?? 60;
+  let bitrate: number | undefined;
+  // The init segment and first fragment: asked for and not yet in.
+  let pendingStart = 0;
+  let started = false;
   let stopWatching = () => {};
   let stopLooking = () => {};
   void import("hls.js/light").then(({ default: HlsJs }) => {
@@ -89,17 +128,29 @@ export function attachSource(
       // ceiling on how far behind: pausing and going back are allowed.
       ...(config.live ? { liveSyncDurationCount: 2 } : {}),
       maxBufferLength: bufferLength,
-      backBufferLength: 90,
+      // Behind the playhead only for a quick step back: a long back buffer
+      // of a high-bitrate original takes room the browser needs ahead.
+      backBufferLength: 30,
+      abrController: patientAbr(HlsJs.DefaultConfig.abrController),
+      ...(config.live ? { manifestLoadPolicy: LIVE_PLAYLIST_POLICY, playlistLoadPolicy: LIVE_PLAYLIST_POLICY } : {}),
+      // The first fragment is asked for while the media source is still
+      // being attached, rather than after (a title's start; live keeps its
+      // own pace near the edge).
+      startFragPrefetch: !config.live,
       abrEwmaDefaultEstimate: 50_000_000,
       // The server holds a segment request until the transcoder has made it
       // (Playback::Segments::WAIT, 20 s): hls.js's own 10 s would give up
-      // on it and ask again while the first is still being answered.
+      // on it and ask again while the first is still being answered. An
+      // error after that wait means the transcoder couldn't make it in 20 s;
+      // twice more is enough before reloading (below) or falling back —
+      // six, each waiting out the server's 20 s, held a stuck fragment for
+      // minutes.
       fragLoadPolicy: {
         default: {
           maxTimeToFirstByteMs: 25_000,
           maxLoadTimeMs: 120_000,
           timeoutRetry: { maxNumRetry: 2, retryDelayMs: 0, maxRetryDelayMs: 0 },
-          errorRetry: { maxNumRetry: 6, retryDelayMs: 1_000, maxRetryDelayMs: 8_000 },
+          errorRetry: { maxNumRetry: 2, retryDelayMs: 1_000, maxRetryDelayMs: 4_000 },
         },
       },
     });
@@ -110,9 +161,12 @@ export function attachSource(
     instance.on(HlsJs.Events.LEVEL_LOADED, () => handlers.onMilestone?.("manifest"));
     instance.on(HlsJs.Events.FRAG_LOADED, (_event, data) => {
       if (data.frag.sn === "initSegment") handlers.onMilestone?.("init");
+      if (!started) pendingStart = Math.max(0, pendingStart - 1);
     });
     instance.on(HlsJs.Events.LEVEL_SWITCHED, (_event, data) => {
       const level = instance.levels[data.level];
+      bitrate = level?.bitrate;
+      instance.config.maxBufferLength = bufferSeconds(bufferLength, bitrate);
       handlers.onQuality?.(level ? (data.level === instance.levels.length - 1 ? "Original" : `${level.height}p`) : null);
     });
     // A network hiccup or a decoder stumble is worth one more try each
@@ -131,6 +185,8 @@ export function attachSource(
     };
     let flushedFrom: number | null = null;
     instance.on(HlsJs.Events.FRAG_BUFFERED, () => {
+      started = true;
+      pendingStart = 0;
       reloads = 0;
       flushedFrom = null;
       handlers.onMilestone?.("fragment");
@@ -195,6 +251,7 @@ export function attachSource(
       flushing = false;
     });
     instance.on(HlsJs.Events.FRAG_LOADING, (_event, data) => {
+      if (!started) pendingStart += 1;
       if (flushing || data.frag.sn === "initSegment") return;
       const from = islandsFrom(element.buffered, data.frag.start);
       // The same place twice with nothing buffered in between is a sliver
@@ -234,7 +291,8 @@ export function attachSource(
     },
     setBufferLength: (seconds) => {
       bufferLength = seconds;
-      if (hls) hls.config.maxBufferLength = seconds;
+      if (hls) hls.config.maxBufferLength = bufferSeconds(seconds, bitrate);
     },
+    startPending: () => !started && pendingStart > 0,
   };
 }

@@ -119,7 +119,7 @@ test("a play with no rung left says why at the top right and goes back to the ti
   await page.goto(`/movie/${mp4.id}`);
   await page.goto(`/watch/movie/${mp4.id}`);
 
-  const alert = page.getByRole("alert").filter({ hasText: "Couldn't play Case H264 AAC MP4" });
+  const alert = page.locator("[data-sonner-toast]").filter({ hasText: "Couldn't play Case H264 AAC MP4" });
   await expect(alert).toBeVisible({ timeout: 45_000 });
   await expect(alert).toContainText("Tried direct play");
   await expect(page).toHaveURL(new RegExp(`/movie/${mp4.id}$`));
@@ -131,7 +131,7 @@ test("a play with no rung left says why at the top right and goes back to the ti
   expect(box!.x + box!.width).toBeGreaterThan(viewport.width / 2);
   await page.waitForTimeout(7_000);
   await expect(alert).toBeVisible();
-  await alert.getByRole("button", { name: "Dismiss" }).click();
+  await alert.getByRole("button", { name: "Close toast" }).click();
   await expect(alert).toHaveCount(0);
 });
 
@@ -146,6 +146,6 @@ test("a play the server won't start says why and goes back where it was pressed"
   await page.goto(`/movie/${mp4.id}`);
   await page.goto(`/watch/movie/${mp4.id}`);
 
-  await expect(page.getByRole("alert").filter({ hasText: "There's no readable file for this yet" })).toBeVisible();
+  await expect(page.locator("[data-sonner-toast]").filter({ hasText: "There's no readable file for this yet" })).toBeVisible();
   await expect(page).toHaveURL(new RegExp(`/movie/${mp4.id}$`));
 });

@@ -158,6 +158,23 @@ module Viewing
       playables.select { |playable| allowed.include?([ T.unsafe(playable).class.name, T.unsafe(playable).id ]) }
     end
 
+    # Of these ids of one kind a playlist keeps, the ones that still exist and the profile may
+    # see, without loading the rows (a playlist's count).
+    sig { params(type: String, ids: T::Array[String]).returns(T::Set[String]) }
+    def self.visible_ids(type, ids)
+      return Set.new if ids.empty?
+
+      model = case type
+      when "Movie" then Movie
+      when "Episode" then Episode
+      when "Video" then Video
+      else raise ArgumentError, "#{type} isn't kept in a playlist"
+      end
+      scope = model.where(id: ids)
+      scope = T.unsafe(self).public_send(BY_CLASS.fetch(type), scope) if profile
+      scope.pluck(:id).to_set
+    end
+
     BY_CLASS = T.let({
       "Movie" => :movies, "Show" => :shows, "Episode" => :episodes, "Video" => :videos, "Channel" => :channels,
       "Clip" => :clips, "LiveStream" => :live_streams, "Station" => :stations, "Extra" => :extras

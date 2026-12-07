@@ -27,7 +27,7 @@ module ToolArgvGuard
       next unless arg == "-i"
 
       input = options[index + 1].to_s
-      remote = input.start_with?("#{Playback::Runner::SERVER}/media/n/", "#{Playback::Runner::SERVER}/fog/compute/runs/")
+      remote = input.start_with?("#{Playback::Runner::SERVER}/media/n/", "#{Playback::Runner::SERVER}/think/transcode/runs/")
       live = !remote && input.match?(%r{\A(rtsps?|https?)://})
       allowed = if remote then [ REMOTE ]
       elsif live then LIVE

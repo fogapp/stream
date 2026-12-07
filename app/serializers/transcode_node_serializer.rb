@@ -27,8 +27,8 @@ module TranscodeNodeSerializer
       encoder: node.encoder && node.encoder_kind, hostname: node.capabilities["hostname"], platform: node.capabilities["platform"],
       ffmpeg: node.capabilities["ffmpeg"], worker_version: node.capabilities["worker"],
       tone_mapping: node.profile.tonemap_name,
-      # A transcoder fog provides: its pool, and the room fog last said it has.
-      fog_pool: node.fog_pool, fog_free: node.fog? ? { interactive: node.fog_free("interactive"), batch: node.fog_free("batch") } : nil,
+      # A transcoder think provides: its pool, and the room think last said it has.
+      pool: node.pool, pool_free: node.pooled? ? { interactive: node.pool_free("interactive"), batch: node.pool_free("batch") } : nil,
       runs: runs.map do |run|
         { id: run.id, kind: run.optimized_version_id ? "optimize" : "session", state: run.state_enum,
           title: run.playback_session ? Playback::Report.title_for(run.playback_session&.playable) : run.optimized_version&.media_file&.filename }

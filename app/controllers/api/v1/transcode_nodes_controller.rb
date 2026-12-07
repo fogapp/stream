@@ -37,7 +37,7 @@ module Api
         node.enabled = bool_param(:enabled) if params.key?(:enabled)
         node.optimize = bool_param(:optimize) if params.key?(:optimize)
         if params.key?(:max_sessions)
-          return render_errors("fog sets this transcoder's room from its machines") if node.fog?
+          return render_errors("think sets this transcoder's room from its machines") if node.pooled?
 
           sessions = params[:max_sessions].to_i
           return render_errors("Between 1 and 8 videos at once") unless sessions.between?(1, 8)

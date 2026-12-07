@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/Button";
 import { Checkbox } from "@/components/ui/Checkbox";
 import { FormError } from "@/components/ui/Form";
 import { useFormMutation } from "@/hooks/useFormMutation";
+import { useTrackRequest } from "@/hooks/useHookRequests";
 import { askedSummary, askLabel, hookFollow, seasonStanding } from "@/lib/hook";
 import { keys } from "@/lib/queryKeys";
 import { cn } from "@/lib/cn";
@@ -35,14 +36,17 @@ export function HookShowForm({ hit, onClose, onOpen }: { hit: HookHit; onClose: 
   const [futureOnly, setFutureOnly] = useState(true);
   const [done, setDone] = useState<string | null>(null);
   const panel = useRef<HTMLDivElement>(null);
+  const track = useTrackRequest();
 
   const ask = useFormMutation({
     mutationFn: (id: string) =>
       api.post<HookShowAsked>(`/hook/shows/${id}/want`, { season_numbers: chosen, follow: hookFollow(follow, futureOnly) }),
     onSuccess: (asked) => {
       queryClient.setQueryData(showKey, asked.show);
-      void queryClient.invalidateQueries({ queryKey: [...keys.hook.all, "search"] });
+      void queryClient.invalidateQueries({ queryKey: keys.hook.searches() });
       setDone(askedSummary(asked, follow));
+      // The seasons' toast follows them; a follow alone has nothing on its way yet.
+      if (chosen.length > 0) track({ kind: "show", id: asked.show.hook_show_id, title: asked.show.title, seasons: chosen });
       setChosen([]);
       setFollow(false);
     },

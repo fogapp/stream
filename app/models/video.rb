@@ -44,7 +44,8 @@ class Video < ApplicationRecord
   has_many :playlist_items, as: :item, dependent: :delete_all, inverse_of: :item
   has_many :sponsor_segments, -> { order(:start_seconds) }, dependent: :delete_all, inverse_of: :video
 
-  has_neighbors :embedding
+  # The vector lives on Vectors::Video: a row loaded here never carries it.
+  self.ignored_columns += %w[embedding]
 
   attribute :source, Source
   attribute :identity, Identity

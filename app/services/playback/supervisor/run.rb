@@ -36,15 +36,30 @@ module Playback
       prop :output_mark, T.nilable(String), default: nil
       # Paused far ahead of the player (throttle), and the plan it runs to.
       prop :paused, T::Boolean, default: false
+      # Monotonic seconds it was paused at, for how long it was (RunTelemetry).
+      prop :paused_at, T.nilable(Float), default: nil
+      # Seconds spent paused before now: not time it had to make anything in.
+      prop :paused_for, Float, default: 0.0
+      # Film made (ms) and when, at its last speed sample (RunTelemetry).
+      prop :speed_mark, T.nilable([ Float, Float ]), default: nil
+      # Speed samples in a row under EncodeSpeed::KEEPS_UP.
+      prop :slow_samples, Integer, default: 0
+      # Too slow with nothing left to give up (EncodeSpeed): said once.
+      prop :slow_noted, T::Boolean, default: false
       const :plan, T.nilable(SegmentPlan), default: nil
       # How fast it reads (Pace): what reaches? reckons with, the root
       # it reads from, and whether its burst has been measured (ShareSpeed).
       const :pace, Pace, default: Pace.new(rate: FfmpegArgs.readrate, burst: FfmpegArgs.readrate_burst)
       prop :measured, T::Boolean, default: false
 
-      # Seconds since it started.
-      sig { returns(Float) }
-      def elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC).to_f - clock
+      # Seconds it has been going since it started, paused time left out: a
+      # run paused ten minutes then asked for a GOP thirty seconds on was
+      # judged by a speed the pause had divided by twenty, and restarted.
+      sig { params(now: Float).returns(Float) }
+      def elapsed(now = Process.clock_gettime(Process::CLOCK_MONOTONIC).to_f)
+        pausing = paused_at
+        now - clock - paused_for - (pausing ? now - pausing : 0.0)
+      end
 
       # The run's first GOP not in the cache yet (up to `limit`, the plan's
       # end): everything before it the run has made.

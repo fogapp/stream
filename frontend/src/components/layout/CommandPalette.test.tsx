@@ -1,10 +1,12 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { StrictMode } from "react";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@/api/client";
+import { dismissRequest, trackedRequests } from "@/lib/hookRequests";
 import type { HookHit, HookShow } from "@/types";
-import { CommandPalette } from "./CommandPalette";
+import { CommandPaletteDialog } from "./CommandPalette";
 
 vi.mock("@/api/client", async (original) => ({
   ...(await original<typeof import("@/api/client")>()),
@@ -33,7 +35,7 @@ function renderPalette() {
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <CommandPalette open onOpenChange={() => undefined} />
+        <CommandPaletteDialog open onOpenChange={() => undefined} />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -53,7 +55,7 @@ describe("CommandPalette, looking further in Hook", () => {
       return [];
     });
     vi.mocked(api.post).mockReset().mockImplementation(async (path: string) => {
-      if (path === "/hook/movies") return { status: "wanted", explain: null };
+      if (path === "/hook/movies") return { id: "w1", title: "Arrival", status: "wanted", explain: null };
       if (path === "/hook/shows") return severance;
       return { created: 10, already: 0, show: { ...severance, following: "New episodes from today" } };
     });
@@ -73,6 +75,9 @@ describe("CommandPalette, looking further in Hook", () => {
     fireEvent.keyDown(input, { key: "Enter" });
     await waitFor(() => expect(api.post).toHaveBeenCalledWith("/hook/movies", { provider: "tmdb", external_id: "329865" }));
     expect(await within(films).findByText("Requested")).toBeInTheDocument();
+    // …and its toast follows the want from here.
+    expect(trackedRequests()).toEqual([{ key: "u-movie-w1", userId: "u", kind: "movie", id: "w1", title: "Arrival", seasons: [] }]);
+    dismissRequest("u-movie-w1");
 
     fireEvent.keyDown(input, { key: "Escape" });
     expect(await screen.findByText("Look for “arrival” in Hook")).toBeInTheDocument();
@@ -157,5 +162,79 @@ describe("CommandPalette, going somewhere", () => {
   it("keeps the running from a kid profile", async () => {
     Object.assign(who, { role: "admin", kind: "kid" });
     expect(await goTo()).toEqual(["Home", "Movies", "Grid", "Baseball", "Subscriptions", "Collections", "Playlists", "Notifications"]);
+  });
+});
+
+describe("CommandPalette, with the server's rows", () => {
+  function Where() {
+    return <span data-testid="where">{useLocation().pathname}</span>;
+  }
+  beforeEach(() => {
+    vi.mocked(api.get).mockReset().mockImplementation(async (path: string) => {
+      if (path === "/hook") return { available: true };
+      if (path.startsWith("/search")) {
+        return {
+          movies: [{ id: "m1", title: "Heat", year: 1995, images: {} }], shows: [], episodes: [], people: [], collections: [], channels: [], videos: [], said: [], clips: [],
+        };
+      }
+      if (path.startsWith("/hook/search?kind=show")) return [hit({ kind: "show", external_id: "95396", title: "Severance" })];
+      if (path.startsWith("/hook/search")) return [];
+      return [];
+    });
+    vi.mocked(api.post).mockReset().mockImplementation(async () => severance);
+  });
+
+  // In StrictMode, as the app runs: there the highlight once stayed on "Look in Hook".
+  const render2 = () =>
+    render(
+      <StrictMode>
+        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+          <MemoryRouter>
+            <CommandPaletteDialog open onOpenChange={() => undefined} />
+            <Where />
+          </MemoryRouter>
+        </QueryClientProvider>
+      </StrictMode>,
+    );
+
+  it("goes to the first of the server's rows on an Enter pressed before they came", async () => {
+    render2();
+    const input = screen.getByRole("combobox");
+    fireEvent.change(input, { target: { value: "heat" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/movie/m1"));
+  });
+
+  it("highlights the first of the server's rows once they come, ahead of Hook's row", async () => {
+    render2();
+    const input = screen.getByRole("combobox");
+    // Typed a letter at a time: "Look in Hook" is the only row, and highlighted, until the server answers.
+    for (const typed of ["he", "hea", "heat"]) fireEvent.change(input, { target: { value: typed } });
+    const ask = await screen.findByRole("option", { name: /Look for “heat” in Hook/ });
+    await waitFor(() => expect(ask).toHaveAttribute("aria-selected", "true"));
+    const heat = await screen.findByRole("option", { name: /^Heat/ });
+    await waitFor(() => expect(heat).toHaveAttribute("aria-selected", "true"));
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/movie/m1"));
+  });
+
+  it("steps back with Escape: a show's seasons, then Hook, before it closes", async () => {
+    render2();
+    const input = screen.getByRole("combobox");
+    fireEvent.change(input, { target: { value: "severance" } });
+    expect(await screen.findByText("Look for “severance” in Hook")).toBeInTheDocument();
+    fireEvent.keyDown(input, { key: "Enter", shiftKey: true });
+    const show = await screen.findByRole("option", { name: /Severance/ });
+    expect(show).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(show);
+    const seasons = await screen.findByRole("group", { name: "Seasons to request" });
+    expect(screen.getByRole("option", { name: /Severance/ })).toHaveAttribute("aria-expanded", "true");
+    fireEvent.keyDown(within(seasons).getAllByRole("button")[0], { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("group", { name: "Seasons to request" })).toBeNull());
+    expect(screen.getByRole("option", { name: /Severance/ })).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByRole("combobox")).toHaveAccessibleName("Find a film or show for Hook to get");
+    expect(screen.getByRole("combobox")).toHaveFocus();
+    fireEvent.keyDown(screen.getByRole("combobox"), { key: "Escape" });
+    expect(await screen.findByRole("combobox", { name: "Search titles, people, or go to a page" })).toBeInTheDocument();
   });
 });

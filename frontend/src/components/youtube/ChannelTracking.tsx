@@ -120,6 +120,7 @@ function TrackingCard({ channelId, tracking }: { channelId: string; tracking: Tr
                     {row.state === "done" && (row.kept || tracking.keep_last !== null) ? (
                       <IconButton
                         label={row.kept ? `Let ${row.title ?? row.youtube_id} go when it's old` : `Keep ${row.title ?? row.youtube_id}`}
+                        tooltip={row.kept ? "Let it go when it's old" : "Keep it"}
                         aria-pressed={row.kept}
                         onClick={() => keep.mutate({ downloadId: row.id, kept: !row.kept })}
                         disabled={keep.isPending}
@@ -134,6 +135,7 @@ function TrackingCard({ channelId, tracking }: { channelId: string; tracking: Tr
                             ? `Try ${row.title ?? row.youtube_id} again`
                             : `Download ${row.title ?? row.youtube_id} again${row.state === "done" ? ", replacing the file" : ""}`
                         }
+                        tooltip={row.state === "failed" ? "Try again" : `Download again${row.state === "done" ? ", replacing the file" : ""}`}
                         onClick={() => retry.mutate(row.id)}
                         disabled={retry.isPending}
                       >

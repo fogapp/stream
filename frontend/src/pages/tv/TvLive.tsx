@@ -83,7 +83,6 @@ export function TvLive() {
                   airing={focusedAiring}
                   station={focusedRow.station}
                   timeZone={guide.data.time_zone}
-                  showReason={false}
                   compact
                   picture={
                     <GuidePreview
@@ -119,7 +118,6 @@ export function TvLive() {
           station={chosen.station}
           timeZone={guide.data.time_zone}
           now={now}
-          admin={false}
           onTune={() => navigate(`/live/${encodeURIComponent(chosen.station.number)}`)}
           onRemind={(on) => remind.mutate({ airing: chosen.airing, on })}
           onClose={() => setChosen(null)}

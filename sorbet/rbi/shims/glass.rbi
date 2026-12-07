@@ -9,6 +9,9 @@ module Glass
   sig { params(name: String, ms: Numeric, tags: T::Hash[Symbol, T.untyped]).void }
   def self.timing(name, ms, tags: {}); end
 
+  sig { params(name: String, value: Numeric, tags: T::Hash[Symbol, T.untyped], unit: T.nilable(String)).void }
+  def self.histogram(name, value, tags: {}, unit: nil); end
+
   sig { params(title: String, tags: T::Hash[Symbol, T.untyped], kind: String).void }
   def self.event(title, tags: {}, kind: "event"); end
 
