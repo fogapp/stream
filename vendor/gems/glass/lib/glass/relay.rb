@@ -8,7 +8,7 @@ require_relative "bounded_cache"
 require_relative "origin"
 
 module Glass
-  # The browser side of the agent (PROPOSAL §8.1): serves glass.js on the
+  # The browser side of the agent: serves glass.js on the
   # app's own origin, injects its tag into HTML, and turns the beacons it
   # posts to /_glass/b into `page` records — stamping what only the server
   # knows (origin, user agent, visitor, user) and validating the rest, so a

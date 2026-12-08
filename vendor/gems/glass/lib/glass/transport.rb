@@ -14,9 +14,9 @@ module Glass
   # 413 halves the next batch. The thread also owns the periodic work that
   # must never touch a request thread: runtime sampling and profile windows.
   class Transport
-    TYPES = %i[txn span metric log profile page marker].freeze
+    TYPES = %i[txn span metric log profile page marker llm].freeze
     # The order a batch takes them in: the cheap uniform rows first.
-    BATCH_ORDER = %i[txn metric marker span log profile page].freeze
+    BATCH_ORDER = %i[txn llm metric marker span log profile page].freeze
     DEFAULT_MAX_RECORDS = 10_000
     MIN_MAX_RECORDS = 250
     DEFAULT_MAX_BYTES = 16 * 1024 * 1024 # inflated; the server allows 32 MiB
@@ -152,7 +152,7 @@ module Glass
 
     def limits_for(config)
       q = config.queue_size
-      { txn: q, span: q * 4, metric: q * 2, log: q, profile: 8, page: q, marker: 500 }
+      { txn: q, span: q * 4, metric: q * 2, log: q, profile: 8, page: q, marker: 500, llm: q * 2 }
     end
 
     def push_locked(type, record)
@@ -256,7 +256,7 @@ module Glass
       end
       @pause_until = nil
       lines, counts = take_batch
-      return if lines.empty?
+      # An idle process still says it is alive: a header alone is a heartbeat.
       body = build_body(lines)
       deliver(body, counts)
     rescue StandardError => e
@@ -348,7 +348,9 @@ module Glass
     end
 
     def runtime_info
-      info = { ruby: RUBY_VERSION, agent: VERSION }
+      info = { ruby: RUBY_VERSION, agent: VERSION, client: "glass-ruby" }
+      digest = Glass.source_digest
+      info[:agent_digest] = digest if digest
       info[:rails] = ::Rails.version if defined?(::Rails) && ::Rails.respond_to?(:version)
       server = server_name
       info[:server] = server if server

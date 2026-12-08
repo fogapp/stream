@@ -22,6 +22,13 @@ module DeviceSerializer
       now_playing: playing && PlaybackSessionSerializer.heading(playing.playable).slice(:title, :subtitle) }
   end
 
+  # How a screen connects to Relay for its doorbell (Remote::Doorbell).
+  sig { params(connection: Remote::Doorbell::Connection).returns(T::Hash[Symbol, T.untyped]) }
+  def self.relay_json(connection)
+    { url: connection.url, username: connection.username, password: connection.password, client_id: connection.client_id,
+      bell_topic: connection.bell_topic, presence_topic: connection.presence_topic, expires_at: connection.expires_at.iso8601 }
+  end
+
   # Several screens, with what each is playing read at once.
   sig { params(devices: T::Array[Device]).returns(T::Array[T::Hash[Symbol, T.untyped]]) }
   def self.remote_index(devices)

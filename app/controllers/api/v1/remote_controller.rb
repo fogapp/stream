@@ -29,6 +29,20 @@ module Api
         render json: Remote::Control.collect(device).map { |command| { id: command.id, kind: command.kind_enum, payload: command.payload } }
       end
 
+      # How this browser hears about a command the moment it's sent: a
+      # login to Relay for its own doorbell, good for an hour. No content
+      # when Relay isn't connected to Stream: the poll is all there is.
+      sig { void }
+      def relay
+        device = current_device(create: true)
+        return head(:no_content) if device.nil? || !device.remote_control
+
+        connection = Remote::Doorbell.connection(device)
+        return head(:no_content) if connection.nil?
+
+        render json: DeviceSerializer.relay_json(connection)
+      end
+
       # Screens listening now, besides this one.
       sig { void }
       def devices

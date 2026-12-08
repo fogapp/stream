@@ -1,22 +1,23 @@
 # frozen_string_literal: true
 
-require "ipaddr"
 require "net/http"
 require_relative "bounded_cache"
+require_relative "origin"
 
 module Glass
   # Outbound HTTP as `http` spans, and trace propagation to siblings only.
-  # `traceparent` is injected when the target is a private address or a
-  # bare hostname (fog's Docker DNS names: http://glass, http://hook) —
-  # never to the public internet, where the header would leak trace ids to
-  # third parties for no benefit.
+  # `traceparent` goes to a host that is ours (docs/ingest-protocol.md,
+  # rule 8 for an agent): an address that is not public by the origin
+  # rule (private, CGNAT, the configured VPN ranges), a bare hostname (fog's
+  # Docker DNS names: http://glass, http://hook), or a name under
+  # INTERNAL_SUFFIXES or the configured `propagate_to` — never to the public
+  # internet, where the header would leak trace ids to third parties for no
+  # benefit. The conformance kit's origin.json holds every client to it.
   module NetHttp
     MAX_PATH = 200
-    # An address written as one: dotted IPv4, or IPv6 (bracketed or not).
-    # Anything else with a dot is a hostname, decided without parsing it.
-    IP_LITERAL = /\A(?:\d{1,3}(?:\.\d{1,3}){3}|\[?[0-9a-fA-F:]*:[0-9a-fA-F:.]*\]?)\z/
-    # Tailscale / CGNAT: a sibling over the home VPN is ours too.
-    CGNAT = IPAddr.new("100.64.0.0/10")
+    # Names that only resolve inside a home network: a router's `.lan`,
+    # mDNS's `.local`, ICANN's private-use `.internal` (host.docker.internal).
+    INTERNAL_SUFFIXES = %w[lan local internal].freeze
     @propagate = BoundedCache.new(256)
 
     def self.install!
@@ -28,17 +29,25 @@ module Glass
     # Asked on every outbound request: remembered per host.
     def self.propagate?(host)
       return false if host.nil? || host.empty?
-      @propagate.fetch(host) { ours?(host) }
+      @propagate.fetch(host) { ours?(host, Glass.config) }
     end
 
-    def self.ours?(host)
-      return true unless host.include?(".") || host.include?(":")
-      return false unless IP_LITERAL.match?(host) # a dotted hostname: not ours
-      ip = IPAddr.new(host.delete_prefix("[").delete_suffix("]"))
-      ip = ip.native if ip.ipv4_mapped?
-      ip.loopback? || ip.private? || ip.link_local? || CGNAT.include?(ip)
-    rescue IPAddr::Error, ArgumentError
-      false
+    def self.reset!
+      @propagate.clear
+    end
+
+    def self.ours?(host, config)
+      name = host.downcase.delete_prefix("[").delete_suffix("]")
+      return false if name.empty?
+      case Origin.kind(name, config.vpn_networks)
+      when :private, :vpn then return true
+      when :public then return false
+      end
+      return true unless name.include?(".")
+      (INTERNAL_SUFFIXES + Array(config.propagate_to)).any? do |suffix|
+        want = suffix.to_s.downcase.delete_prefix(".")
+        !want.empty? && (name == want || name.end_with?(".#{want}"))
+      end
     end
     private_class_method :ours?
 

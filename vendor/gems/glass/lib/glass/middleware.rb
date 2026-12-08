@@ -7,7 +7,7 @@ module Glass
   # subscriber fills in the name, route and user; SQL, views and the rest
   # accumulate on the same fiber-local transaction.
   #
-  # The browser relay (PROPOSAL §8.1) rides on it: `relay` answers
+  # The browser relay rides on it: `relay` answers
   # `/_glass/*` itself — the script and the beacon endpoint — and `decorate`
   # injects the script tag into a complete HTML page while the `browser`
   # directive is on.
@@ -48,7 +48,7 @@ module Glass
     private
 
     # An ignored request produces no transaction, no metrics and no logs:
-    # Glass's own ingest endpoint must not report on itself (PROPOSAL §10),
+    # Glass's own ingest endpoint must not report on itself,
     # and a health probe is not a finding.
     def ignored(env)
       Thread.current[:glass_muted] = true

@@ -59,6 +59,42 @@ final class TelemetryTests: XCTestCase {
         XCTAssertNil(AccessTotals.of(nil))
     }
 
+    /// A slow stretch from a real freeze: three segments of ~15 MB, each
+    /// taking ~28 s to fetch, against a 10.8 Mb/s stream.
+    func testThroughputIsWhatArrivedSinceTheLastLookAgainstWhatTheStreamNeeds() throws {
+        var meter = ThroughputMeter()
+        XCTAssertNil(meter.sample(Transfer(), ahead: 60), "nothing fetched yet")
+        let first = meter.sample(Transfer(bytes: 120_000_000, seconds: 40, requests: 12, indicated: 10_800_000), ahead: 58.04)
+        XCTAssertEqual(first, EventDetail(bytes: 120_000_000, transferMs: 40_000, requests: 12, observedBitrate: 24_000_000,
+                                          indicatedBitrate: 10_800_000, aheadSeconds: 58))
+        XCTAssertNil(meter.sample(Transfer(bytes: 120_000_000, seconds: 40, requests: 12, indicated: 10_800_000), ahead: 60),
+                     "a full buffer fetches nothing, and says nothing")
+        let slow = meter.sample(Transfer(bytes: 165_600_000, seconds: 123.6, requests: 15, indicated: 10_800_000), ahead: 13.2)
+        XCTAssertEqual(slow?.observedBitrate, 4_363_636)
+        XCTAssertEqual(slow?.bytes, 45_600_000)
+        XCTAssertEqual(meter.recentBitrate, 4_363_636, "kept for a stall to carry")
+        XCTAssertEqual(try json(XCTUnwrap(slow)),
+                       #"{"ahead_seconds":13.2,"bytes":45600000,"indicated_bitrate":10800000,"observed_bitrate":4363636,"requests":3,"transfer_ms":83600}"#)
+    }
+
+    func testAStallThePlayEndedInsideIsSaidAndCarriesTheRateItWaitedOn() throws {
+        var clock = StallClock()
+        let began = Date(timeIntervalSince1970: 3_000)
+        XCTAssertNil(clock.abandoned(at: began), "nothing to say")
+        clock.waiting(at: began, reason: "toMinimizeStalls", observed: 4_363_636, indicated: 10_800_000)
+        XCTAssertTrue(clock.isWaiting)
+        let detail = try XCTUnwrap(clock.abandoned(at: began.addingTimeInterval(31.38)))
+        XCTAssertEqual(try json(detail),
+                       #"{"indicated_bitrate":10800000,"observed_bitrate":4363636,"seconds":31.4,"unfinished":true,"via":"toMinimizeStalls"}"#)
+        XCTAssertFalse(clock.isWaiting)
+        clock.waiting(at: began, reason: nil)
+        XCTAssertEqual(clock.resumed(at: began.addingTimeInterval(2)), EventDetail(seconds: 2), "a finished stall says nothing of unfinished")
+    }
+
+    func testAnOvertakenSeekSaysSo() throws {
+        XCTAssertEqual(try json(EventDetail(ms: 420, ready: false, superseded: true)), #"{"ms":420,"ready":false,"superseded":true}"#)
+    }
+
     func testAVPlayersWaitingReasonsReadShort() {
         XCTAssertEqual(PlayerTelemetry.shortReason("AVPlayerWaitingToMinimizeStallsReason"), "toMinimizeStalls")
         XCTAssertEqual(PlayerTelemetry.shortReason("AVPlayerWaitingWhileEvaluatingBufferingRateReason"), "whileEvaluatingBufferingRate")

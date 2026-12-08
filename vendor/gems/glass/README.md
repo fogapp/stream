@@ -43,6 +43,7 @@ Everything else has a default and can be set in an initializer:
 Glass.configure do |c|
   c.ignore_paths = ["/up", "/ingest"]   # prefix match; no transaction, no metrics, no logs
   c.vpn_ranges   = ["10.8.0.0/24"]      # on top of 100.64.0.0/10 (Tailscale)
+  c.propagate_to = ["example.net"]     # traceparent to these too, beyond private/VPN addresses, bare names, .lan/.local/.internal
   c.user         = -> { Current.user&.id }     # identity source
   c.user_name    = -> { Current.user&.name }   # for the `named` identity mode
   c.record_paths = false                # route templates only, never a concrete path
@@ -141,10 +142,41 @@ Glass.set("readers.active", user.id)                       # unique count per wi
 Glass.event("Library reconciled", tags: { library: "x" })  # a marker on every chart
 Glass.tag(want_id: want.id)                                # attributes on the current transaction
 Glass.span("reconcile", resource: "bookorbit") { … }       # a custom span
+Glass.model_call(provider: "ollama", model: "qwen3:8b", duration_ms: 950, …)  # one call to a model (below)
 Glass.trace_id            # the current trace id, or nil
 Glass.traceparent         # W3C header for hand-rolled propagation
 Glass.current_transaction
 ```
+
+### Model calls
+
+```ruby
+Glass.model_call(
+  provider: "anthropic-api", model: "claude-sonnet-4-6", duration_ms: 4180.0,
+  started_at: started,                       # Time or epoch seconds; now minus the duration when omitted
+  purpose: "turn", agent: "owner-chat", session: "ses_81c4",
+  input_tokens: 1840, cache_read_tokens: 21_400, output_tokens: 512,
+  cost_usd: 0.0193, cost_source: "estimated", ttft_ms: 612.0,
+  stop: "tool_use", tools: 1, tools_valid: 1
+)
+```
+
+One call to a model, sent as the protocol's `llm` record
+(`docs/ingest-protocol.md`) — every call, never sampled — plus the `ai.*`
+metrics the Node client leaves behind (`ai.calls`, `ai.cost` in usd except
+for a `shadow` price, `ai.tokens` by kind, `ai.duration`, `ai.ttft`).
+`provider`, `model` and `duration_ms` are required; the rest are optional:
+`served`, `tier`, `purpose` (`turn`), `origin` (`production`), `agent`,
+`session`, `round`, `input_tokens` (uncached), `cache_read_tokens`,
+`cache_write_tokens`, `output_tokens`, `reasoning_tokens`, `estimated`,
+`cost_usd`, `cost_source` (`reported`, `estimated`, `shadow`, `free`),
+`ttft_ms`, `first_text_ms`, `itl_p95_ms`, `queue_ms`, `load_ms`,
+`prompt_ms`, `decode_ms`, `concurrent`, `stream`, `stop`, `status`
+(`ok`), `error` (the class: `timeout`, `rate_limit`, …), `retry_of`,
+`fallback_from`, `route`, `tools`, `tools_valid`, `trace`, `span` and
+`attrs`. Inside a transaction the call joins its trace unless `trace:` says
+otherwise. There is no field for a prompt or a completion, and a keyword
+the gem does not know is ignored rather than raised.
 
 Metrics aggregate in-process per (name, sorted tags) over 10-second
 windows and flush as one record per series; tags are strings, at most 20

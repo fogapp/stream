@@ -2,6 +2,7 @@
 
 require "uri"
 require "ipaddr"
+require_relative "origin"
 
 module Glass
   # Everything the agent can be told, and the directives the server tells it.
@@ -20,11 +21,9 @@ module Glass
     FEATURES = %i[requests jobs sql views cache http errors runtime profiling logs events].freeze
     IDENTITIES = %w[anonymous pseudonymous named].freeze
     LOG_LEVELS = { "debug" => 0, "info" => 1, "warn" => 2, "error" => 3, "fatal" => 4, "off" => 99 }.freeze
-    # Tailscale / CGNAT: the range every home VPN hands out.
-    CGNAT = IPAddr.new("100.64.0.0/10")
 
     attr_accessor :url, :api_key, :flush_interval, :queue_size, :ignore_paths, :user, :user_name,
-                  :vpn_ranges, :logger, :app_root, :rails_filters, :sender, :open_timeout, :read_timeout,
+                  :vpn_ranges, :propagate_to, :logger, :app_root, :rails_filters, :sender, :open_timeout, :read_timeout,
                   :profile_window, :autostart
     # false: requests and pageviews carry their route template and never the
     # concrete path, for an app whose URLs name what it must not send.
@@ -43,11 +42,15 @@ module Glass
       @flush_interval = 10
       @queue_size = 5_000
       # /up is fog's health probe; /ingest is Glass's own ingest route, so an
-      # app that is Glass never traces its own reports (PROPOSAL §10).
+      # app that is Glass never traces its own reports.
       @ignore_paths = ["/up", "/ingest"]
       @user = DEFAULT_USER
       @user_name = DEFAULT_USER_NAME
       @vpn_ranges = []
+      # Host suffixes that are ours beyond private addresses, bare names and
+      # NetHttp::INTERNAL_SUFFIXES: "example.net" lets app.example.net
+      # continue the trace.
+      @propagate_to = []
       @logger = nil
       @app_root = default_root
       @rails_filters = []
@@ -188,7 +191,7 @@ module Glass
       raw = Array(@vpn_ranges)
       return @vpn_networks if defined?(@vpn_networks) && @vpn_networks_raw == raw
       @vpn_networks_raw = raw.dup
-      @vpn_networks = [CGNAT] + raw.filter_map { |r| IPAddr.new(r.to_s) rescue nil }
+      @vpn_networks = [Origin::CGNAT] + raw.filter_map { |r| IPAddr.new(r.to_s) rescue nil }
     end
 
     private

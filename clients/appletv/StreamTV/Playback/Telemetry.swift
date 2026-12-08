@@ -37,13 +37,72 @@ struct EventDetail: Encodable, Equatable {
     var droppedFrames: Int?
     var watchedSeconds: Int?
     var bitrate: Int?
+    /// What the access log says was received over a stretch.
+    var bytes: Int64?
+    var transferMs: Int?
+    var requests: Int?
+    var observedBitrate: Int?
+    var indicatedBitrate: Int?
+    var aheadSeconds: Double?
+    /// A stall the play ended inside; a seek the next press overtook.
+    var unfinished: Bool?
+    var superseded: Bool?
 
     enum CodingKeys: String, CodingKey {
-        case ms, ready, seconds, message, cause, count, via, stalls, bitrate
+        case ms, ready, seconds, message, cause, count, via, stalls, bitrate, bytes, requests, unfinished, superseded
         case sessionMs = "session_ms"
         case frameMs = "frame_ms"
         case droppedFrames = "dropped_frames"
         case watchedSeconds = "watched_seconds"
+        case transferMs = "transfer_ms"
+        case observedBitrate = "observed_bitrate"
+        case indicatedBitrate = "indicated_bitrate"
+        case aheadSeconds = "ahead_seconds"
+    }
+}
+
+/// What AVPlayer has fetched so far, as its access log counts it: every
+/// event's bytes, the seconds spent fetching them, and its media requests,
+/// added up; and the rate the stream needs, from the newest event.
+struct Transfer: Equatable {
+    var bytes: Int64 = 0
+    var seconds: Double = 0
+    var requests = 0
+    var indicated: Double = 0
+
+    static func of(_ log: AVPlayerItemAccessLog?) -> Transfer {
+        var total = Transfer()
+        for event in log?.events ?? [] {
+            if event.numberOfBytesTransferred > 0 { total.bytes += event.numberOfBytesTransferred }
+            if event.transferDuration > 0 { total.seconds += event.transferDuration }
+            if event.numberOfMediaRequests > 0 { total.requests += event.numberOfMediaRequests }
+            if event.indicatedBitrate > 0 { total.indicated = event.indicatedBitrate }
+        }
+        return total
+    }
+}
+
+/// What arrived between two looks at the access log: the bytes, the time
+/// spent fetching them and so the rate the network actually gave, against
+/// the rate the stream needs. A stretch where nothing was fetched (a full
+/// buffer) says nothing and isn't reported.
+struct ThroughputMeter: Equatable {
+    private var last = Transfer()
+
+    /// The rate over the newest stretch with anything in it, for a stall to carry.
+    private(set) var recentBitrate: Int?
+
+    mutating func sample(_ now: Transfer, ahead: Double?) -> EventDetail? {
+        let bytes = now.bytes - last.bytes
+        let seconds = now.seconds - last.seconds
+        let requests = now.requests - last.requests
+        last = now
+        guard bytes > 0, seconds > 0 else { return nil }
+        let observed = Int((Double(bytes) * 8 / seconds).rounded())
+        recentBitrate = observed
+        return EventDetail(bytes: bytes, transferMs: Int((seconds * 1000).rounded()), requests: max(requests, 0),
+                           observedBitrate: observed, indicatedBitrate: now.indicated > 0 ? Int(now.indicated.rounded()) : nil,
+                           aheadSeconds: ahead.map { ($0 * 10).rounded() / 10 })
     }
 }
 
@@ -67,22 +126,40 @@ struct StartupClock: Equatable {
 struct StallClock: Equatable {
     private(set) var began: Date?
     private(set) var reason: String?
+    /// What the network was giving as the wait began, and what the stream
+    /// needs: a stall at a quarter of the rate is the network's; one at full
+    /// rate is something else.
+    private var observed: Int?
+    private var indicated: Int?
 
-    mutating func waiting(at: Date, reason: String?) {
+    var isWaiting: Bool { began != nil }
+
+    mutating func waiting(at: Date, reason: String?, observed: Int? = nil, indicated: Int? = nil) {
         guard began == nil else { return }
         began = at
         self.reason = reason
+        self.observed = observed
+        self.indicated = indicated
     }
 
     /// Playing again: the stall just over, or nil when there wasn't one.
-    mutating func resumed(at: Date) -> EventDetail? {
+    mutating func resumed(at: Date) -> EventDetail? { end(at: at, unfinished: false) }
+
+    /// The play ended inside a stall: the one that matters most, said
+    /// rather than lost.
+    mutating func abandoned(at: Date) -> EventDetail? { end(at: at, unfinished: true) }
+
+    private mutating func end(at: Date, unfinished: Bool) -> EventDetail? {
         guard let began else { return nil }
         defer {
             self.began = nil
             reason = nil
+            observed = nil
+            indicated = nil
         }
         let seconds = (at.timeIntervalSince(began) * 10).rounded() / 10
-        return EventDetail(seconds: seconds, via: reason)
+        return EventDetail(seconds: seconds, via: reason, observedBitrate: observed, indicatedBitrate: indicated,
+                           unfinished: unfinished ? true : nil)
     }
 }
 
@@ -156,6 +233,8 @@ struct AccessTotals: Equatable {
 @MainActor
 final class PlayerTelemetry {
     static let recoveriesEvery: Duration = .seconds(5)
+    /// How often what was received is reported while a play goes on.
+    static let throughputEvery: Duration = .seconds(60)
 
     private let player: AVPlayer
     private let events: String?
@@ -163,6 +242,8 @@ final class PlayerTelemetry {
     private var startup: StartupClock?
     private var stall = StallClock()
     private var recoveries = RecoveryLog()
+    private var meter = ThroughputMeter()
+    private var throughputTask: Task<Void, Never>?
     private var started = false
     private var stopped = false
     private var observations: [NSKeyValueObservation] = []
@@ -188,31 +269,46 @@ final class PlayerTelemetry {
                 MainActor.assumeIsolated { self?.recovered("playbackStalled") }
             })
         }
+        throughputTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: PlayerTelemetry.throughputEvery)
+                guard !Task.isCancelled, let self else { return }
+                self.reportThroughput()
+            }
+        }
     }
 
-    /// A seek asked for: `landed` when AVPlayer has what it needs there.
-    func seeking(to target: Double) -> (ready: Bool, landed: () -> Void) {
+    /// A seek asked for: `landed` when it's done — `finished` false when
+    /// the next press overtook it, which is said too, so a run of skips
+    /// shows as one.
+    func seeking(to target: Double) -> (ready: Bool, landed: (_ finished: Bool) -> Void) {
         let ready = player.currentItem?.loadedTimeRanges.contains { range in
             let value = range.timeRangeValue
             return value.start.seconds <= target && target <= (value.start + value.duration).seconds
         } ?? false
         let began = Date()
-        return (ready, { [weak self] in
+        return (ready, { [weak self] finished in
             let ms = Int((Date().timeIntervalSince(began) * 1000).rounded())
-            self?.post(PlaybackEvents.Event(kind: "seek", position: target, detail: EventDetail(ms: ms, ready: ready)))
+            self?.post(PlaybackEvents.Event(kind: "seek", position: target,
+                                            detail: EventDetail(ms: ms, ready: ready, superseded: finished ? nil : true)))
         })
     }
 
-    /// The play is over: what was got past, then the access log's totals.
+    /// The play is over: a stall it ended inside, what was received since
+    /// the last report, what was got past, then the access log's totals.
     func stop() {
         guard !stopped else { return }
-        stopped = true
         drainTask?.cancel()
+        throughputTask?.cancel()
+        var batch: [PlaybackEvents.Event] = []
+        if let detail = stall.abandoned(at: Date()) { batch.append(PlaybackEvents.Event(kind: "stall", position: position, detail: detail)) }
+        if let detail = throughputSample() { batch.append(PlaybackEvents.Event(kind: "throughput", position: position, detail: detail)) }
+        stopped = true
         observations.forEach { $0.invalidate() }
         observations = []
         notices.forEach { NotificationCenter.default.removeObserver($0) }
         notices = []
-        var batch = recoveries.drain()
+        batch += recoveries.drain()
         if let totals = AccessTotals.of(player.currentItem?.accessLog()) {
             batch.append(PlaybackEvents.Event(kind: "summary", position: position, detail: totals.detail))
         }
@@ -224,6 +320,28 @@ final class PlayerTelemetry {
     private var position: Double {
         let seconds = player.currentTime().seconds
         return seconds.isFinite ? max(0, seconds) : 0
+    }
+
+    /// Seconds buffered past the playhead, in the range that holds it.
+    private var ahead: Double? {
+        guard let ranges = player.currentItem?.loadedTimeRanges else { return nil }
+        let now = player.currentTime().seconds
+        guard now.isFinite else { return nil }
+        for range in ranges {
+            let value = range.timeRangeValue
+            let end = (value.start + value.duration).seconds
+            if value.start.seconds <= now + 0.5, now <= end { return max(0, end - now) }
+        }
+        return 0
+    }
+
+    private func throughputSample() -> EventDetail? {
+        meter.sample(Transfer.of(player.currentItem?.accessLog()), ahead: ahead)
+    }
+
+    private func reportThroughput() {
+        guard !stopped, let detail = throughputSample() else { return }
+        post(PlaybackEvents.Event(kind: "throughput", position: position, detail: detail))
     }
 
     private func status(_ status: AVPlayer.TimeControlStatus, reason: String?) {
@@ -238,8 +356,14 @@ final class PlayerTelemetry {
                 post(PlaybackEvents.Event(kind: "stall", position: position, detail: detail))
             }
         case .waitingToPlayAtSpecifiedRate:
-            guard started, reason != AVPlayer.WaitingReason.noItemToPlay.rawValue else { return }
-            stall.waiting(at: now, reason: reason.map(Self.shortReason))
+            guard started, reason != AVPlayer.WaitingReason.noItemToPlay.rawValue, !stall.isWaiting else { return }
+            // What the network gave over the stretch just before: its own
+            // sample if there's anything new, else the last one.
+            let transfer = Transfer.of(player.currentItem?.accessLog())
+            let fresh = meter.sample(transfer, ahead: ahead)
+            stall.waiting(at: now, reason: reason.map(Self.shortReason), observed: fresh?.observedBitrate ?? meter.recentBitrate,
+                          indicated: transfer.indicated > 0 ? Int(transfer.indicated.rounded()) : nil)
+            if let fresh { post(PlaybackEvents.Event(kind: "throughput", position: position, detail: fresh)) }
         case .paused:
             // Paused by hand mid-stall: the stall is over as far as the viewer is concerned.
             if let detail = stall.resumed(at: now) { post(PlaybackEvents.Event(kind: "stall", position: position, detail: detail)) }

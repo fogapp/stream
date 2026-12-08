@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-# Glass: the observability agent for the home fleet (glass:docs/PROPOSAL.md).
+# Glass: the observability agent for the home fleet.
 #
 # One gem line in a Rails app and — given GLASS_URL and GLASS_API_KEY — the
 # app reports requests, SQL, jobs, outbound HTTP, runtime vitals, logs and
@@ -8,7 +8,7 @@
 # vocabulary for its own metrics. Without both values every public method
 # is a cheap no-op and no thread is started.
 #
-# The discipline is Flare's (fog:clients/flare): one background thread,
+# The discipline is Flare's (fog's clients/flare): one background thread,
 # bounded buffers, drop on overflow, never retry into a dead server, honour
 # 429, stop on 401, flush at exit, and nothing on a request path may block
 # on Glass or raise into the app.
@@ -23,6 +23,7 @@ require_relative "glass/origin"
 require_relative "glass/transaction"
 require_relative "glass/tracer"
 require_relative "glass/transport"
+require_relative "glass/model_call"
 require_relative "glass/runtime"
 require_relative "glass/profiler"
 require_relative "glass/relay"
@@ -106,29 +107,9 @@ module Glass
     # propagate (and mark the span).
     def time(name, tags: {})
       return yield unless enabled?
-      txn = Tracer.current
       start = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-      span = begin
-        txn&.start_span("custom", name.to_s, nil, start)
-      rescue StandardError => e
-        error("time", e)
-        nil
-      end
-      failed = false
-      begin
-        yield
-      rescue Exception
-        failed = true
-        raise
-      ensure
-        begin
-          now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-          txn&.finish_span(span, now, error: failed)
-          aggregator.dist(name, (now - start) * 1000.0, tags, "ms")
-        rescue StandardError => e
-          error("time", e)
-        end
-      end
+      timed = ->(now) { aggregator.dist(name, (now - start) * 1000.0, tags, "ms") }
+      around_span(Tracer.current, "custom", name, nil, start, "time", timed) { yield }
     end
 
     def set(name, member, tags: {})
@@ -148,6 +129,33 @@ module Glass
       error("event", e)
     end
 
+    # One call to a model: what was asked for, what it cost, how long it
+    # took — never a prompt or a completion. Sends the protocol's `llm`
+    # record (every call is kept, never sampled) and the `ai.*` metrics.
+    # Keywords (all optional but provider, model and duration_ms; see the
+    # README): provider:, model:, duration_ms:, started_at: (Time or epoch
+    # seconds; now minus the duration when omitted), served:, tier:,
+    # purpose:, origin:, agent:, session:, round:, input_tokens: (uncached),
+    # cache_read_tokens:, cache_write_tokens:, output_tokens:,
+    # reasoning_tokens:, estimated:, cost_usd:, cost_source:, ttft_ms:,
+    # first_text_ms:, itl_p95_ms:, queue_ms:, load_ms:, prompt_ms:,
+    # decode_ms:, concurrent:, stream:, stop:, status:, error: (the class),
+    # retry_of:, fallback_from:, route:, tools:, tools_valid:, trace:,
+    # span:, attrs:. Inside a transaction the call joins its trace unless
+    # trace: says otherwise. Keywords it does not know are ignored, never
+    # raised: a typo must not take a request down.
+    def model_call(**call)
+      return nil unless enabled?
+      call[:trace] ||= Tracer.current&.trace_id
+      rec = ModelCall.record(call, scrub: config.method(:scrub))
+      return nil unless rec
+      transport.push(:llm, rec)
+      ModelCall.metrics(aggregator, rec, call)
+      nil
+    rescue StandardError => e
+      error("model_call", e)
+    end
+
     # --- tracing --------------------------------------------------------------
 
     # Attributes on the current transaction (scrubbed by key).
@@ -165,25 +173,7 @@ module Glass
     def span(name, kind: "custom", resource: nil)
       txn = enabled? ? Tracer.current : nil
       return yield unless txn
-      span = begin
-        txn.start_span(kind.to_s, name.to_s, resource)
-      rescue StandardError => e
-        error("span", e)
-        nil
-      end
-      failed = false
-      begin
-        yield
-      rescue Exception
-        failed = true
-        raise
-      ensure
-        begin
-          txn.finish_span(span, nil, error: failed)
-        rescue StandardError => e
-          error("span", e)
-        end
-      end
+      around_span(txn, kind, name, resource, nil, "span") { yield }
     end
 
     def current_transaction
@@ -222,6 +212,14 @@ module Glass
     # Drain buffers, waiting at most `timeout` seconds. Called at exit.
     def flush(timeout: 2)
       @transport&.flush(timeout: timeout, final: true)
+    end
+
+    # Called at exit, after the final flush: no collector may outlive the
+    # process's teardown.
+    def close_profiler
+      @transport&.profiler&.close
+    rescue StandardError
+      nil
     end
 
     def transport
@@ -272,6 +270,7 @@ module Glass
         Tracer.reset!
         Sql.reset!
         Origin.reset!
+        NetHttp.reset! if defined?(NetHttp)
         Relay::Visits.reset!
       end
     end
@@ -296,6 +295,34 @@ module Glass
 
     private
 
+    # A span around the block inside `txn` (nil: the block just runs, and
+    # `on_finish` still gets the monotonic end time). The block's value is
+    # returned and its exceptions propagate, marking the span; nothing Glass
+    # does around it may raise into the app.
+    def around_span(txn, kind, name, resource, start, where, on_finish = nil)
+      span = begin
+        txn&.start_span(kind.to_s, name.to_s, resource, start)
+      rescue StandardError => e
+        error(where, e)
+        nil
+      end
+      failed = false
+      begin
+        yield
+      rescue Exception
+        failed = true
+        raise
+      ensure
+        begin
+          now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+          txn&.finish_span(span, now, error: failed)
+          on_finish&.call(now)
+        rescue StandardError => e
+          error(where, e)
+        end
+      end
+    end
+
     # Best-effort repair for Gemfile ordering: with `gem "glass"` above
     # `gem "rails"`, Rails::Railtie is not defined when glass is required,
     # the railtie never loads, and the gem would be silently inert. The
@@ -316,4 +343,9 @@ module Glass
   end
 end
 
-at_exit { Glass.flush(timeout: 2) if Glass.enabled? }
+# Flush, then stop the profiler: a Vernier collector still sampling while
+# the process tears down aborts it (see Glass::Profiler).
+at_exit do
+  Glass.flush(timeout: 2) if Glass.enabled?
+  Glass.close_profiler
+end

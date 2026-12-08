@@ -59,11 +59,55 @@ module PlaybackDecisionSerializer
       return [ detail["message"], detail["cause"].presence ].compact.join(": ").truncate(400)
     end
 
-    return summary_message(detail) if event.kind_enum == PlaybackEvent::Kind::Summary
-    return "#{detail['ms'].to_f.round} ms#{detail['ready'] ? ' (buffered)' : ''}" if detail["ms"].to_s.match?(/\A\d+(\.\d+)?\z/)
+    kind = event.kind_enum
+    return summary_message(detail) if kind == PlaybackEvent::Kind::Summary
+    return throughput_message(detail) if kind == PlaybackEvent::Kind::Throughput
+    return stall_message(detail) if kind == PlaybackEvent::Kind::Stall
+
+    if detail["ms"].to_s.match?(NUMBER)
+      words = "#{detail['ms'].to_f.round} ms#{detail['ready'] ? ' (buffered)' : ''}"
+      return detail["superseded"] ? "#{words}, overtaken by the next seek" : words
+    end
 
     nil
   end
+
+  NUMBER = /\A\d+(\.\d+)?\z/
+
+  # "Received 4.4 Mb/s (15.2 MB over 27.6 s of fetching, 3 requests); the stream needs 10.8 Mb/s; 13 s buffered".
+  sig { params(detail: T::Hash[String, T.untyped]).returns(T.nilable(String)) }
+  def self.throughput_message(detail)
+    parts = []
+    if detail["observed_bitrate"].to_f.positive?
+      fetched = []
+      fetched << "#{(detail['bytes'].to_f / 1_000_000).round(1)} MB" if detail["bytes"].to_f.positive?
+      fetched << "over #{(detail['transfer_ms'].to_f / 1000).round(1)} s of fetching" if detail["transfer_ms"].to_f.positive?
+      fetched << "#{detail['requests'].to_i} request#{'s' unless detail['requests'].to_i == 1}" if detail["requests"].to_i.positive?
+      parts << "Received #{mbps(detail['observed_bitrate'])}#{" (#{fetched.join(', ')})" if fetched.any?}"
+    end
+    parts << "the stream needs #{mbps(detail['indicated_bitrate'])}" if detail["indicated_bitrate"].to_f.positive?
+    parts << "#{detail['ahead_seconds'].to_f.round} s buffered" if detail["ahead_seconds"].to_s.match?(NUMBER)
+    parts.join("; ").presence
+  end
+
+  # "12.4 s waiting (toMinimizeStalls), receiving 4.4 Mb/s of 10.8 Mb/s" — or,
+  # for one the play ended inside, "still waiting after 31 s when the play ended".
+  sig { params(detail: T::Hash[String, T.untyped]).returns(T.nilable(String)) }
+  def self.stall_message(detail)
+    return nil unless detail["seconds"].to_s.match?(NUMBER)
+
+    seconds = detail["seconds"].to_f.round(1)
+    words = detail["unfinished"] ? "still waiting after #{seconds} s when the play ended" : "#{seconds} s waiting"
+    words += " (#{detail['via']})" if detail["via"].present?
+    if detail["observed_bitrate"].to_f.positive?
+      words += ", receiving #{mbps(detail['observed_bitrate'])}"
+      words += " of #{mbps(detail['indicated_bitrate'])}" if detail["indicated_bitrate"].to_f.positive?
+    end
+    words
+  end
+
+  sig { params(bits: T.untyped).returns(String) }
+  def self.mbps(bits) = "#{(bits.to_f / 1_000_000).round(1)} Mb/s"
 
   # "2 stalls, 7 dropped frames, 21 min watched at 4.2 Mb/s, started in 1820 ms".
   sig { params(detail: T::Hash[String, T.untyped]).returns(T.nilable(String)) }
@@ -77,7 +121,7 @@ module PlaybackDecisionSerializer
       watched_words += " at #{(detail['bitrate'].to_f / 1_000_000).round(1)} Mb/s" if detail["bitrate"].to_f.positive?
       parts << watched_words
     end
-    parts << "started in #{detail['ms'].to_f.round} ms" if detail["ms"].to_s.match?(/\A\d+(\.\d+)?\z/)
+    parts << "started in #{detail['ms'].to_f.round} ms" if detail["ms"].to_s.match?(NUMBER)
     parts.join(", ").presence
   end
 end

@@ -187,9 +187,13 @@ class MediaController < ActionController::API
 
   # What a player may say about an event: an error's words, a stall's
   # length, and how long a start, a seek or a channel change took (and
-  # where that time went).
+  # where that time went); what it received, how far ahead it was and
+  # the rate a stall waited on; and whether a stall or a seek never
+  # finished — still waiting when the play ended, or overtaken by the
+  # next press.
   EVENT_DETAIL = T.let(%w[message cause code count seconds ms ready session_ms manifest_ms init_ms fragment_ms frame_ms via
-    stalls dropped_frames watched_seconds bitrate].freeze, T::Array[String])
+    stalls dropped_frames watched_seconds bitrate bytes transfer_ms requests observed_bitrate indicated_bitrate
+    ahead_seconds unfinished superseded].freeze, T::Array[String])
 
   # What the player saw: stalls and errors, and how long starting and
   # seeking took, for the Playback decisions page.

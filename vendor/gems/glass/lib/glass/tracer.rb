@@ -8,7 +8,7 @@ require_relative "origin"
 require_relative "relay"
 
 module Glass
-  # Tail sampling (PROPOSAL §6.2): the transaction row is always sent; its
+  # Tail sampling: the transaction row is always sent; its
   # spans go too when the trace is worth a waterfall — it errored, it was
   # slower than the endpoint's running p95, it is the first sight of the
   # endpoint this boot, or it won the trace_sample_rate draw.
@@ -57,8 +57,8 @@ module Glass
     end
   end
 
-  # Per-thread transaction intervals for profile attribution (PROPOSAL
-  # §7.2): the profiler joins Vernier's per-thread, timestamped samples to
+  # Per-thread transaction intervals for profile attribution:
+  # the profiler joins Vernier's per-thread, timestamped samples to
   # these at the end of each window. Bounded per window; past the cap new
   # intervals are dropped (the samples then read as unattributed).
   class Intervals
@@ -251,7 +251,7 @@ module Glass
       end
 
       # The browser → server join: a request that carries the visit vouches
-      # for it, and an identified one names it (PROPOSAL §8.1).
+      # for it, and an identified one names it.
       def join_visit(txn)
         return unless txn.visit
         user, keyed = txn.user_identity

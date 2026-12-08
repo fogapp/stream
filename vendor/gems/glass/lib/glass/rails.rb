@@ -291,7 +291,7 @@ module Glass
     end
 
     # Errors are counted, and an unhandled one marks the transaction it
-    # happened in. Grouping and triage stay Flare's (PROPOSAL §0).
+    # happened in. Grouping and triage stay Flare's.
     class ErrorSubscriber
       def report(error, handled:, severity:, context:, source: nil)
         return unless Glass.enabled?

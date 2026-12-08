@@ -8,12 +8,19 @@ import { keys } from "@/lib/queryKeys";
 import { toast } from "@/components/ui/Toast";
 import { fromTv } from "@/lib/tv";
 import type { RemoteCommand, RemoteDevice } from "@/types";
+import { useRelayBell } from "./useRelayBell";
 
 /** Opened as a TV this session, even while it's showing the player. */
 const isTv = (pathname: string) => pathname.startsWith("/tv") || fromTv();
 
 /** How often a screen that can be played to asks for commands. */
 export const POLL_MS = 2_000;
+
+/**
+ * How often it asks while Relay's doorbell is connected (useRelayBell): the
+ * bell says when to ask, and the poll is only there in case one is missed.
+ */
+export const BELL_POLL_MS = 30_000;
 
 /**
  * Commands already carried out, by id: a poll that answers one again (or a
@@ -26,6 +33,8 @@ const handled = new Set<string>();
  * TV on /tv does — asks every couple of seconds whether anyone (the app on
  * a phone, or an agent over MCP) wants it to play, pause, seek or stop —
  * a TV even when its tab is hidden; a desktop tab only while it's looked at.
+ * When Stream is connected to Relay, a doorbell there makes it ask the
+ * moment a command is sent, and the poll slows to a safety net.
  * Renders nothing.
  */
 export function RemoteListener() {
@@ -91,11 +100,15 @@ export function RemoteListener() {
     }
   });
 
+  const belled = useRelayBell(enabled, () => {
+    void queryClient.refetchQueries({ queryKey: keys.remote.commands() });
+  });
+
   const commands = useQuery({
     queryKey: keys.remote.commands(),
     queryFn: ({ signal }) => api.get<RemoteCommand[]>("/remote/commands", { signal }),
     enabled,
-    refetchInterval: POLL_MS,
+    refetchInterval: belled ? BELL_POLL_MS : POLL_MS,
     // A TV is played to with nobody looking at its tab; a desktop's hidden tab can wait.
     refetchIntervalInBackground: tv,
     // Offline or restarting: ask again next time.

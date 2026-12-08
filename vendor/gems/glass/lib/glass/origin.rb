@@ -6,7 +6,7 @@ require_relative "bounded_cache"
 module Glass
   # Where a request came from, as a network class — `lan`, `vpn`, `tunnel`
   # or `public` — decided from the client address and then forgotten. The
-  # address itself is never sent (PROPOSAL §11).
+  # address itself is never sent.
   #
   # The chain is REMOTE_ADDR plus X-Forwarded-For, walked from the nearest
   # hop outwards: the first address that is not private decides (a VPN
@@ -16,6 +16,9 @@ module Glass
   # X-Forwarded-For — the proxy appends the real address after it.
   module Origin
     CACHE_MAX = 1_000
+    # Tailscale / CGNAT: the range every home VPN hands out. A visitor from
+    # it is on the VPN; a sibling over it is ours (NetHttp).
+    CGNAT = IPAddr.new("100.64.0.0/10")
     @cache = BoundedCache.new(CACHE_MAX)
 
     class << self
@@ -47,8 +50,9 @@ module Glass
         [nil, nil]
       end
 
-      # Classification is memoized per address string: a home fleet sees a
-      # handful of distinct addresses, and IPAddr parsing is the only cost.
+      # :private, :vpn or :public; :skip when it is not an address at all.
+      # Memoized per address string: a home fleet sees a handful of
+      # distinct addresses, and IPAddr parsing is the only cost.
       def kind(address, vpn_networks)
         @cache.fetch(address) { compute(address, vpn_networks) }
       end

@@ -73,6 +73,7 @@ Rails.application.routes.draw do
       scope :remote, controller: :remote, as: :remote do
         match "this_device", action: :this_device, via: %i[get patch]
         get :commands
+        get :relay
         get :devices
         post "devices/:id/commands", action: :send_command, as: :send_command
       end

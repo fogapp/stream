@@ -92,8 +92,14 @@ integrations:
   # (Playback::ThinkLink, think:docs/transcoding.md). Live sessions are
   # interactive; optimized versions batch, which think stops for a viewer
   # when it has to. Stream asks nothing of think's models.
+  # Relay's `client` sets RELAY_URL, RELAY_PUBLIC_URL and a login of
+  # Stream's own: a screen that can be played to hears about a command
+  # the moment it's sent (Remote::Doorbell), instead of on its next poll.
   wants:
     - offer: glass/monitoring
+    - offer: relay/client
+      capabilities:
+        - A screen you play to starts at once, instead of within a couple of seconds
     - offer: hook/library
     - offer: think/compute
       capabilities:

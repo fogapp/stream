@@ -7,8 +7,8 @@ module Glass
   # One request or job while it runs: the wide event being assembled, plus
   # its child spans. Lives in fiber-local storage (Thread.current[:glass_txn])
   # for the duration; only the owning fiber touches it, so nothing here
-  # locks. Every mutation is an attribute write or an array append — the
-  # per-request budget in PROPOSAL §6.3.
+  # locks. Every mutation is an attribute write or an array append, so a
+  # request pays almost nothing for being recorded.
   class Transaction
     MAX_SPANS = 500
     MAX_ATTRS = 64

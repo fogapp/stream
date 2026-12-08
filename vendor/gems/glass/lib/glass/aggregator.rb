@@ -8,7 +8,7 @@ module Glass
   # happened in. At flush, each closed window's series becomes one `metric`
   # record (docs/ingest-protocol.md). RED metrics from every transaction go
   # through here before any sampling decision, so throughput, error rate and
-  # latency are exact whatever the trace sampler keeps (PROPOSAL §6.2).
+  # latency are exact whatever the trace sampler keeps.
   #
   # Thread safety: one mutex around one hash. The critical section is a
   # lookup and a few arithmetic updates; the key is built outside it.
@@ -32,8 +32,8 @@ module Glass
       @dropped = 0
     end
 
-    def counter(name, by, tags, now = nil)
-      add(:counter, name, by, tags, nil, now)
+    def counter(name, by, tags, now = nil, unit: nil)
+      add(:counter, name, by, tags, unit, now)
     end
 
     def gauge(name, value, tags, now = nil)

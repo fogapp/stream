@@ -35,6 +35,11 @@ class PlaybackEvent < ApplicationRecord
       # log, docs/APPLETV_STALLS.md › R0): stalls it counted, frames it
       # dropped, seconds watched, the bitrate it saw, its startup time.
       Summary = new("summary")
+      # What a native player actually received over a stretch of the play
+      # (AVPlayer's access log): bytes and the seconds spent fetching them,
+      # the rate it saw against the rate the stream needs, and how far ahead
+      # it was buffered. The one record that tells a slow network from a slow server.
+      Throughput = new("throughput")
     end
   end
 

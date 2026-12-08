@@ -158,8 +158,7 @@ final class PlayerModel {
         caption = cues?.text(at: target)
         let seeking = telemetry?.seeking(to: target)
         player.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { finished in
-            guard finished else { return }
-            Task { @MainActor in seeking?.landed() }
+            Task { @MainActor in seeking?.landed(finished) }
         }
         publishNowPlaying()
     }

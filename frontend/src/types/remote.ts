@@ -35,3 +35,18 @@ export interface RemoteCommand {
     name?: string;
   };
 }
+
+/**
+ * How this screen hears about a command the moment it's sent: a login to
+ * Relay (the household's MQTT broker) for its own doorbell, good for an
+ * hour (DeviceSerializer.relay_json). The bell says only "ask now".
+ */
+export interface RelayConnection {
+  url: string;
+  username: string;
+  password: string;
+  client_id: string;
+  bell_topic: string;
+  presence_topic: string;
+  expires_at: string;
+}

@@ -4,7 +4,8 @@
 module Remote
   # Playing to another screen (PROPOSAL §11 Phase 6): find the device people
   # mean ("the living room"), and hand it a command it picks up on its next
-  # poll. The MCP surface and the app use the same path.
+  # poll, or at once when Relay rings its doorbell (Remote::Doorbell). The
+  # MCP surface and the app use the same path.
   module Control
     extend T::Sig
 
@@ -34,8 +35,12 @@ module Remote
         .returns(DeviceCommand)
     end
     def self.send_command(device, kind, payload = {}, user: nil)
-      DeviceCommand.create!(household_id: device.household_id, device: device, user: user, kind: kind.serialize,
+      command = DeviceCommand.create!(household_id: device.household_id, device: device, user: user, kind: kind.serialize,
         payload: payload, expires_at: DeviceCommand::LIFETIME.from_now)
+      # Through Relay, when it's connected: the screen asks at once instead
+      # of on its next poll.
+      Remote::Doorbell.ring(device, command)
+      command
     end
 
     # Play a title there, as a profile: the device switches to that profile

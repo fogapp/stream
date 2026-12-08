@@ -178,6 +178,10 @@ RSpec.describe "Playback", type: :request do
       stream(movie_with("h264_aac_ac3_subs.mkv"))
       base = json.dig("source", "url").delete_suffix("index.m3u8")
       session = PlaybackSession.sole
+      # Nothing made so far, and no transcoder to make it: the start's own
+      # transcoder could otherwise have written init.mp4 before it's asked for.
+      @supervisor.stop_all
+      FileUtils.rm_rf(Playback::Cache.directory(session.id))
       # Closed while the request waits on the transcoder.
       allow(Playback::Signal).to receive(:request) { session.end! }
 
@@ -471,6 +475,29 @@ RSpec.describe "Playback", type: :request do
       get "/api/v1/playback_decisions/#{session_id}", headers: auth_headers(create_user(household: household, role: "admin"))
       message = response.parsed_body.fetch("events").find { |event| event["kind"] == "summary" }.fetch("message")
       expect(message).to eq("2 stalls, 7 dropped frames, 21 min watched at 4.2 Mb/s, started in 1820 ms")
+    end
+
+    # What the player received, and a stall the play ended inside, which is
+    # the one that matters most.
+    it "records what a native player received, and a stall still waiting when the play ended" do
+      stream(movie_with("h264_aac.mp4"))
+      session_id = json["id"]
+      post json["events_url"], params: { events: [
+        { kind: "throughput", position: 3801.2, detail: { bytes: 15_200_000, transfer_ms: 27_600, requests: 1,
+                                                          observed_bitrate: 4_405_797, indicated_bitrate: 10_800_000, ahead_seconds: 13.2 } },
+        { kind: "stall", position: 3820.04, detail: { seconds: 31.4, via: "toMinimizeStalls", unfinished: true,
+                                                      observed_bitrate: 4_405_797, indicated_bitrate: 10_800_000 } },
+        { kind: "seek", position: 3810, detail: { ms: 420, ready: false, superseded: true } }
+      ] }, as: :json
+      expect(response).to have_http_status(:no_content)
+      expect(PlaybackEvent.where(kind: "throughput").sole.detail).to include("bytes" => 15_200_000, "ahead_seconds" => 13.2)
+      get "/api/v1/playback_decisions/#{session_id}", headers: auth_headers(create_user(household: household, role: "admin"))
+      messages = response.parsed_body.fetch("events").to_h { |event| [ event["kind"], event["message"] ] }
+      expect(messages["throughput"]).to eq(
+        "Received 4.4 Mb/s (15.2 MB, over 27.6 s of fetching, 1 request); the stream needs 10.8 Mb/s; 13 s buffered")
+      expect(messages["stall"]).to eq("still waiting after 31.4 s when the play ended (toMinimizeStalls), receiving 4.4 Mb/s of 10.8 Mb/s")
+      expect(messages["seek"]).to eq("420 ms, overtaken by the next seek")
+      expect(response.parsed_body.fetch("stalls")).to eq(1)
     end
 
     it "says where a press of Play spent its time, for the browser's network panel" do

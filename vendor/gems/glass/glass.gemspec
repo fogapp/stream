@@ -14,7 +14,7 @@ Gem::Specification.new do |s|
   s.license     = "MIT"
   s.files       = Dir["lib/**/*.rb", "lib/**/*.js", "README.md", "LICENSE"]
   s.required_ruby_version = ">= 3.2.1"
-  # One runtime dependency, on purpose (glass:docs/PROPOSAL.md §7.1, D2): a
+  # One runtime dependency, on purpose: a
   # sampler written in Ruby can only observe a thread once it has released
   # the GVL, so it attributes nearly all time to blocking calls — measured,
   # 99% to `sleep` against a truth of 4%. Vernier samples natively, has no

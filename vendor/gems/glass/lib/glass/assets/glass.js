@@ -1,4 +1,4 @@
-/* glass.js — browser analytics for Glass (PROPOSAL §8.1). Served and
+/* glass.js — browser analytics for Glass. Served and
  * relayed by the host app: nothing here talks to Glass, carries a key, or
  * reads anything a person typed. Plain ES2020, no dependencies, and every
  * entry point is wrapped so it can never throw into the page. */
