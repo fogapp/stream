@@ -25,6 +25,13 @@ signin:
   visitors:
     role: guest
 
+# fog-docs/1 (fog:docs/docs-contract.md): Stream's manual, for the household,
+# its operator and agents, read from manual/ in the deployed commit. Not the
+# developers' docs: those stay in docs/ and CLAUDE.md.
+docs:
+  contract: fog-docs/1
+  openapi: swagger/v1/openapi.yaml
+
 gettingStarted: |
   ## First run
 

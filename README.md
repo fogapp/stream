@@ -78,6 +78,8 @@ bin/ci                                   # every check, then the Playwright harn
 
 ## Documentation
 
+- [`manual/`](manual/overview.md) — how to use Stream and fix it, for the
+  household, its operator and agents (fog-docs/1).
 - [`docs/PROPOSAL.md`](docs/PROPOSAL.md) — the design: north star,
   architecture and phased plan.
 - [`CLAUDE.md`](CLAUDE.md) and [`frontend/CLAUDE.md`](frontend/CLAUDE.md) —
