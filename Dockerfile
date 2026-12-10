@@ -10,6 +10,8 @@ COPY frontend/package.json frontend/package-lock.json ./frontend/
 # a changed lockfile downloads only what changed.
 RUN --mount=type=cache,target=/root/.npm cd frontend && npm ci
 COPY frontend ./frontend
+# The console bundles the manual for help off fog (src/lib/manual.ts).
+COPY manual ./manual
 RUN cd frontend && npm run build
 
 # ---- Stage 2: base runtime ---------------------------------------------------

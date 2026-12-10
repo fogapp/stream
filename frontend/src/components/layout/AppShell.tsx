@@ -1,12 +1,13 @@
 import { Suspense, useEffect, useState, type CSSProperties } from "react";
 import { HintProvider } from "@/fog-ui/fog/hint";
-import { Link, Outlet, useLocation } from "react-router-dom";
+import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { Moon, Search, Sun, Tv, Users } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/api/client";
 import { LIBRARY_KIND_ICONS } from "@/lib/libraries";
 import { keys } from "@/lib/queryKeys";
 import { HOME_NAV, navFor } from "@/lib/nav";
+import { manual } from "@/lib/manual";
 import { librariesQuery } from "@/lib/queries";
 import { useAuth } from "@/hooks/useAuth";
 import { useCatalogVersion } from "@/hooks/useCatalogVersion";
@@ -20,7 +21,7 @@ import { useProfile } from "@/hooks/useProfile";
 import { TV_KEY } from "@/lib/tv";
 import { settingsPath, settingsSectionsFor, type SettingsSection } from "@/lib/settings";
 import { cn } from "@/lib/cn";
-import type { NotificationsResponse, SettingsAttention } from "@/types";
+import type { NotificationsResponse, SettingsAttention, SetupStatus } from "@/types";
 import { BrandMark } from "@/components/layout/BrandMark";
 import { SidebarNav, type SidebarItem } from "@/components/layout/SidebarNav";
 import { SidebarBrand, SidebarDock, SidebarEdge, SidebarMobileBar } from "@/fog-ui/fog/sidebar";
@@ -103,6 +104,7 @@ function StreamSidebar({ onSearch }: { onSearch: () => void }) {
   const { theme, toggle } = useTheme();
   const { pathname, search } = useLocation();
   const { setOpenMobile } = useSidebar();
+  const navigate = useNavigate();
   // Following a link closes the phone's sheet; on a wider screen this is a no-op.
   const closeSheet = () => setOpenMobile(false);
   const mac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
@@ -113,6 +115,15 @@ function StreamSidebar({ onSearch }: { onSearch: () => void }) {
     queryFn: ({ signal }) => api.get<NotificationsResponse>("/notifications?per=1", { signal }),
     select: (response) => response.unread_count,
     refetchInterval: UNREAD_POLL_MS,
+  });
+
+  // Where fog is, for help: Stream's manual from fog, beside the page, with
+  // the reference fog writes. Off fog, help reads the bundled manual.
+  const { data: fog } = useQuery({
+    queryKey: keys.session.setup(),
+    queryFn: ({ signal }) => api.get<SetupStatus>("/setup", { signal }),
+    select: (status) => status.fog ?? null,
+    staleTime: Infinity,
   });
 
   // What in Settings wants a look: the cog's dot, and a dot on its section.
@@ -210,6 +221,8 @@ function StreamSidebar({ onSearch }: { onSearch: () => void }) {
           active: pathname.startsWith("/notifications"),
         }}
         // A kid profile gets the watching, not the running (PROPOSAL §7.4).
+        // On fog, help reads from fog; anywhere else, Stream's own manual.
+        help={fog ? { app: fog.app, fogUrl: fog.url } : { app: "stream", name: "Stream", manual, onNavigate: (to) => navigate(to) }}
         settings={
           kid
             ? undefined

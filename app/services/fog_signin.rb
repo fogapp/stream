@@ -37,4 +37,16 @@ module FogSignin
     Activity.record(source: "auth", event: "fog_only",
       summary: "Stream proved it runs on fog: from now on everyone signs in with fog")
   end
+
+  # Where fog is and what it calls Stream, once Stream has proven it runs
+  # there: the console's help opens Stream's manual from fog
+  # (fog:docs/docs-contract.md), and fog's address is no secret, since every
+  # sign-in goes to it.
+  sig { returns(T.nilable(T::Hash[Symbol, String])) }
+  def self.fog
+    return nil unless fog_only?
+
+    config = FogClient::Signin.config
+    config && { url: config.issuer, app: config.client_id }
+  end
 end

@@ -8,10 +8,11 @@ routes: ["/settings?tab=libraries"]
 A library is one kind of video and the folders that hold it. Stream only
 ever reads those folders.
 
-## From a folder fog already mounts
+## On fog: from a folder fog already mounts
 
 Fog mounts the household's Movies, TV, Videos and YouTube folders into
 Stream. Until a library reads one, it's offered under **Folders from Fog**.
+Without fog, there is no such list: add the folder by hand.
 
 1. Open [Settings › Libraries](/settings?tab=libraries).
 2. Under **Folders from Fog**, choose **Add as …** beside the folder, or
@@ -33,8 +34,9 @@ Stream. Until a library reads one, it's offered under **Folders from Fog**.
    - **Channels**: a folder per channel, as yt-dlp lays them out.
    - **Live**: no folders; cameras and web streams are added by address on
      the library's own page.
-3. Add each folder by its path, starting `/media`. A folder Stream can't
-   see isn't saved.
+3. Add each folder by its path inside Stream. On fog that starts `/media`;
+   without fog it's wherever you mounted the folder into Stream's
+   containers. A folder Stream can't see isn't saved.
 4. Set the **Metadata language** if it isn't English, then **Save**.
 
 Titles get their names, artwork and episode lists from TMDB, which needs a

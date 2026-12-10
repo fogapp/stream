@@ -436,6 +436,15 @@ RSpec.describe "Sign in with fog", type: :request do
         expect(User.count).to eq(0)
       end
 
+      it "says where fog is and what it calls Stream, for the console's help" do
+        get "/api/v1/setup"
+        expect(json["fog"]).to eq("url" => issuer, "app" => "stream")
+
+        stub_const("ENV", oidc_env.except("FOG_API_URL"))
+        get "/api/v1/setup"
+        expect(json["fog"]).to be_nil
+      end
+
       it "stays fog-only when fog cannot be reached, and ends when Stream leaves fog" do
         allow(FogClient::Signin::Proof).to receive(:check).and_return(false)
         get "/api/v1/setup"

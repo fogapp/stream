@@ -48,6 +48,9 @@ export interface SetupStatus {
   /** Sign in with an OpenID provider (fog): offered when configured, and
    *  the only way in once Stream has proven it runs on fog. */
   signin?: { enabled: boolean; fog_only: boolean };
+  /** Where fog is and what it calls Stream, once Stream runs on fog: the
+   *  dock's help opens Stream's manual there. Null off fog. */
+  fog?: { url: string; app: string } | null;
 }
 
 export const ACTIVITY_SEVERITIES = ["info", "warn", "error"] as const;

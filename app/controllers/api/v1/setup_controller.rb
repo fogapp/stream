@@ -18,7 +18,8 @@ module Api
         FogSignin.attest_if_needed
         render json: {
           setup_required: User.count.zero? && !FogSignin.fog_only?,
-          signin: { enabled: FogSignin.enabled?, fog_only: FogSignin.fog_only? }
+          signin: { enabled: FogSignin.enabled?, fog_only: FogSignin.fog_only? },
+          fog: FogSignin.fog
         }
       end
 

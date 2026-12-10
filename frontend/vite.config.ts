@@ -13,6 +13,9 @@ export default defineConfig({
   optimizeDeps: { exclude: ["jassub"] },
   server: {
     port: 5177,
+    // The repo's manual/ is bundled for help off fog (src/lib/manual.ts),
+    // and sits beside the frontend, not in it.
+    fs: { allow: [path.resolve(__dirname), path.resolve(__dirname, "../manual")] },
     // Playwright writes traces/screenshots into e2e/.artifacts mid-run;
     // letting the watcher see them turns every artifact into a full page
     // reload under test.

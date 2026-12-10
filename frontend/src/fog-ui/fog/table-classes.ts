@@ -21,8 +21,8 @@ const INSET = "first:pl-4 last:pr-4"
 const ROW_STATES =
   "has-aria-expanded:bg-transparent data-[state=selected]:bg-(--fog-table-selected) data-active:bg-(--fog-table-active)"
 
-/** A row: hover, selected (data-state="selected") and active (data-active) tints. */
-export const ROW_CLASS = cn(SHADCN_ROW, "border-border hover:bg-(--fog-table-hover)", ROW_STATES)
+/** A row: hover, selected (data-state="selected") and active (data-active) tints; no line under it unless the app asks (--fog-table-row-line). */
+export const ROW_CLASS = cn(SHADCN_ROW, "border-(--fog-table-row-line) hover:bg-(--fog-table-hover)", ROW_STATES)
 /** A row that doesn't light up under the pointer: headers, totals, bands. */
 export const ROW_CLASS_STILL = cn(SHADCN_ROW, "border-border hover:bg-transparent", ROW_STATES)
 

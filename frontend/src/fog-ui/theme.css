@@ -57,6 +57,10 @@
     --fog-table-band: color-mix(in oklab, var(--color-accent) 40%, transparent);
     --fog-table-selected: color-mix(in oklab, var(--color-primary) 6%, transparent);
     --fog-table-active: color-mix(in oklab, var(--color-primary) 12%, transparent);
+    /* The line under each body row. None: rows are told apart by the hover
+       and the room in them; the header and totals keep their rule. An app
+       that wants lines back sets it to var(--color-border). */
+    --fog-table-row-line: transparent;
   }
 }
 
@@ -90,4 +94,85 @@
   to {
     transform: translateX(300%);
   }
+}
+
+/*
+ * fog-page-header: what is scrolled into view (an anchor, j/k) stops below
+ * the pinned page bar. PageBar marks <html> while it is mounted.
+ */
+@layer base {
+  :where(html[data-fog-page-bar]) {
+    scroll-padding-top: calc(var(--fog-page-bar-h, 3rem) + 0.75rem);
+  }
+}
+
+/*
+ * A person's accent (fog-accent): applyAccent sets --fog-accent and
+ * data-fog-accent on <html>. From it come two sets of colours for the
+ * app's adapter to put on its own primary — the hue and strength as
+ * chosen, the lightness held where words on it still read:
+ *
+ *   on a light ground: at most 56%, under white words;
+ *   on a dark ground:  at least 70%, under dark words.
+ *
+ * The adapter picks the set by its own light/dark switch, e.g.
+ *
+ *   [data-fog-accent] { --color-primary: var(--fog-accent-light); … }
+ *   [data-fog-accent].dark { --color-primary: var(--fog-accent-dark); … }
+ */
+@layer base {
+  :where([data-fog-accent]) {
+    --fog-accent-light: oklch(from var(--fog-accent) clamp(0.36, l, 0.56) c h);
+    --fog-accent-light-hover: oklch(from var(--fog-accent) calc(clamp(0.36, l, 0.56) - 0.06) c h);
+    --fog-accent-light-foreground: oklch(99% 0 0);
+    --fog-accent-dark: oklch(from var(--fog-accent) clamp(0.7, l, 0.88) c h);
+    --fog-accent-dark-hover: oklch(from var(--fog-accent) calc(clamp(0.7, l, 0.88) + 0.06) c h);
+    --fog-accent-dark-foreground: oklch(from var(--fog-accent) 17% min(c, 0.04) h);
+  }
+}
+
+/*
+ * fog's type scale: every heading is one of four roles, never a size and
+ * weight of its own. With few lines on a page, what tells a heading from
+ * what it heads is the type. Headings use the app's --font-heading when it
+ * has one (a serif, say), else the body's face. Body text is text-sm;
+ * what is secondary is text-muted-foreground.
+ */
+
+/* A page's title (PageHeader's): the largest thing on it. */
+@utility type-title {
+  font-family: var(--font-heading);
+  font-size: 1.25rem;
+  line-height: 1.3;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--color-foreground);
+}
+
+/* A section of a page (SettingGroup's): what the content under it is. */
+@utility type-heading {
+  font-family: var(--font-heading);
+  font-size: 1.0625rem;
+  line-height: 1.35;
+  font-weight: 600;
+  letter-spacing: -0.012em;
+  color: var(--color-foreground);
+}
+
+/* A group inside a section: the body's face, a step up in weight. */
+@utility type-subheading {
+  font-size: 0.875rem;
+  line-height: 1.35;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  color: var(--color-foreground);
+}
+
+/* The small label over a value or a part. */
+@utility type-label {
+  font-size: 0.75rem;
+  line-height: 1rem;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  color: var(--color-muted-foreground);
 }

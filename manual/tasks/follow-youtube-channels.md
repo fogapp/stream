@@ -11,7 +11,8 @@ a folder per channel, and a **Channels** library reads them like any other.
 1. Open [Settings › YouTube](/settings?tab=youtube).
 2. Under **Download folder**, set the folder videos should land in. It
    must be one Stream can write to: on fog, the YouTube folder fog mounts
-   at `/media/youtube`.
+   at `/media/youtube`; without fog, a folder you mounted into Stream's
+   containers without making it read-only.
 3. Add a **Channels** library that reads the same folder
    ([Add a library](add-a-library.md)).
 4. Follow a channel from the Channels library's page. New videos are

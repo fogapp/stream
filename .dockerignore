@@ -15,3 +15,6 @@ references
 docs
 *.md
 !README.md
+# The manual is the console's help off fog: the SPA build bundles it. *.md
+# above only reaches the top level; this keeps it in if that ever widens.
+!manual/**

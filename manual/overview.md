@@ -40,12 +40,18 @@ itself is YouTube, into a folder you choose.
 - **Relay** makes a screen start playing the moment it's asked, instead of
   within a couple of seconds.
 
-Each is connected on Stream's Integrations tab in fog. See
-[Connect Stream to other apps](tasks/connect-other-apps.md).
+On fog, each is connected on Stream's Integrations tab there. Without fog,
+Hook, Glass and Relay are connected by setting their addresses and keys on
+Stream's containers. See [Connect Stream to other apps](tasks/connect-other-apps.md).
 
 ## Who can do what
 
 Members watch, keep their own history, and download. Admins also manage
-libraries, profiles, YouTube, transcoders and the Playback page. Guests
-from a paired household can watch, read-only. Who is an admin follows
-your role in fog: operators are Stream's admins.
+libraries, profiles, YouTube, transcoders and the Playback page.
+
+- **On fog**, everyone signs in with fog, and who is an admin follows
+  their role there: fog's operators are Stream's admins. Guests from a
+  paired household can watch, read-only.
+- **Without fog**, the first person to open Stream sets it up and is its
+  admin. Everyone else joins with an invite, and signs in with a password
+  or a passkey.

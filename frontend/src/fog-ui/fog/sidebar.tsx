@@ -1,9 +1,9 @@
 // fog's sidebar standard (SIDEBAR.md): the header every fog app's sidebar
 // opens with and the dock it closes with. Built on shadcn's sidebar; owned by
 // fog-ui, not upstream.
-import { cloneElement, type ReactElement, type ReactNode } from "react"
+import { cloneElement, useCallback, useState, type ReactElement, type ReactNode } from "react"
 import { cn } from "cn"
-import { BellIcon, LogOutIcon, MenuIcon, PanelLeftIcon, SettingsIcon, XIcon } from "lucide-react"
+import { BellIcon, CircleHelpIcon, LogOutIcon, MenuIcon, PanelLeftIcon, SettingsIcon, XIcon } from "lucide-react"
 import { Avatar, AvatarFallback, AvatarImage } from "@/fog-ui/ui/avatar"
 import {
   DropdownMenu,
@@ -15,6 +15,9 @@ import {
 } from "@/fog-ui/ui/dropdown-menu"
 import { SidebarFooter, SidebarHeader, SidebarRail, useSidebar } from "@/fog-ui/ui/sidebar"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/fog-ui/ui/tooltip"
+import { FogHelpSheet } from "@/fog-ui/fog/help-sheet"
+import { useHelpHotkey } from "@/fog-ui/fog/help"
+import type { BundledManual } from "@/fog-ui/fog/manual"
 
 /** An element the sidebar fills in: the app's router link (or a button). */
 type Slot = ReactElement<{ className?: string; children?: ReactNode; "aria-label"?: string }>
@@ -298,6 +301,7 @@ export function SidebarDock({
   onSignOut,
   notifications,
   settings,
+  help,
 }: {
   /**
    * Whose dock it is. `avatar` replaces the picture-or-initials circle with
@@ -319,10 +323,22 @@ export function SidebarDock({
    * `link` as its last item, "All settings", the overview.
    */
   settings?: { link: Slot; active?: boolean; attention?: string; menu?: ReactNode }
+  /**
+   * Help: the app's manual in a sheet over the page, open on the page for
+   * the screen in view (?, anywhere but a field). `app` is the app's name
+   * on fog. On fog, `fogUrl` is fog's address (the app's sign-in issuer) and
+   * the sheet reads from fog; without fog, `manual` is the manual the app
+   * bundles, read in the browser, with `name` what the app is called and
+   * `onNavigate` its router's navigate, for links to its screens.
+   */
+  help?: { app: string; fogUrl?: string; manual?: BundledManual; name?: string; onNavigate?: (to: string) => void }
 }) {
   const { state, isMobile } = useSidebar()
   const collapsed = state === "collapsed" && !isMobile
   const unread = notifications?.unread ?? 0
+  const [helpOpen, setHelpOpen] = useState(false)
+  const openHelp = useCallback(() => setHelpOpen(true), [])
+  useHelpHotkey(openHelp, !!help)
 
   return (
     <SidebarFooter data-fog="sidebar-dock" className="border-t border-sidebar-border">
@@ -378,6 +394,11 @@ export function SidebarDock({
 
         <span className="flex-1 group-data-[collapsible=icon]:hidden" />
 
+        {help ? (
+          <DockButton label="Help" slot={<button type="button" onClick={openHelp} />} active={helpOpen}>
+            <CircleHelpIcon aria-hidden />
+          </DockButton>
+        ) : null}
         {notifications ? (
           <DockButton
             label={unread > 0 ? `Notifications, ${unread} unread` : "Notifications"}
@@ -394,6 +415,7 @@ export function SidebarDock({
         ) : null}
         {settings ? <SettingsCog {...settings} side={collapsed ? "right" : "top"} /> : null}
       </div>
+      {help ? <FogHelpSheet {...help} open={helpOpen} onOpenChange={setHelpOpen} /> : null}
     </SidebarFooter>
   )
 }

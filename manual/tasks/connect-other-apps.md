@@ -1,13 +1,14 @@
 ---
 title: Connect Stream to other apps
-summary: Connect Hook, Glass, think and Relay on Stream's Integrations tab in fog, and services like TMDB and Sonarr in Stream's own settings.
+summary: Connect Hook, Glass, think and Relay (on fog's Integrations tab, or by setting variables without fog), and services like TMDB and Sonarr in Stream's own settings.
 audience: operator
 routes: ["/settings?tab=integrations"]
 ---
 
-There are two kinds of connection, set up in two places.
+There are two kinds of connection: the household's other apps, and
+services outside it.
 
-## Apps on this server, in fog
+## The household's apps, on fog
 
 Nobody copies a key: fog asks the other app for one, gives it to Stream, and
 redeploys it.
@@ -31,7 +32,24 @@ Stream offers **Library** (Hook tells Stream about files it delivered, starts
 scans, and reads the catalog) and **Viewing** (read-only: what's playing,
 next and new, for a start page).
 
-## Services outside fog, in Stream
+## The household's apps, without fog
+
+Without fog, Stream reads where each app is, and its key, from variables
+set on Stream's containers, the web server, the job worker and the
+transcoder alike. Ask the other app for a key of Stream's own, set them,
+and restart Stream.
+
+| To use | Set |
+|---|---|
+| Hook, to ask for what you don't have | `HOOK_URL`, `HOOK_API_TOKEN` |
+| Glass, for requests, errors and logs | `GLASS_URL`, `GLASS_API_KEY` |
+| think, for the household's machines | `THINK_URL`, `THINK_API_KEY` |
+| Relay, so a screen starts at once | `RELAY_URL`, `RELAY_USERNAME`, `RELAY_PASSWORD`, `RELAY_TOKEN_KEY` |
+
+An app Stream has no address for is simply not used: nothing breaks
+without it.
+
+## Services outside the household, in Stream
 
 TMDB, Sonarr and Radarr, Immich, OpenSubtitles, Trakt and Whisper are set
 up in [Settings › Integrations](/settings?tab=integrations), each with its

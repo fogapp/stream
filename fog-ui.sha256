@@ -3,12 +3,16 @@ c9287d7968f5a5f7eaa946ba72d02c9541400fc79bb138c16cfaa1ea62c289ce  frontend/src/f
 e823c0481913ee4c65aea333f763e1ba7e5352ee244efce60e8a7b9de3fef2e9  frontend/src/fog-ui/fog/checkbox.tsx
 d7f752c568f23fbeb936a40892e0eeba96a7befb21c4703001040eb55e20fb37  frontend/src/fog-ui/fog/combobox.tsx
 4e7b46c5ae6b5bc63ddb2f1e2dcd5e43485fa6c423b8d8d42a4b114ab32ef450  frontend/src/fog-ui/fog/data-table.tsx
+976300cacf0f1c189f50cdf601c866397eb739bd66e5e76d5767b0770284512d  frontend/src/fog-ui/fog/help-local.tsx
+69e5ac4302d1f3ecf7c53ff69cf6747fcfd0ce492a487b53b9963969ba48c378  frontend/src/fog-ui/fog/help-sheet.tsx
+63ddce8f9724e5107903471a88d50f47446bd5d027ba0e5a0262b6ce7694eeba  frontend/src/fog-ui/fog/help.ts
 9f8c84723c34090dda7a12a2ad26ff5be719a50984ddd4f5994eb41a419e4e27  frontend/src/fog-ui/fog/hint.tsx
+da58e9d929572adf081547501ce2139af432b66dbce82756a6452b59a189ec3b  frontend/src/fog-ui/fog/manual.ts
 b69fe0585741ebd8cdb992fee5a61a7d4c07351fc4ee728acc96fb0befd94ebd  frontend/src/fog-ui/fog/palette-hotkey.ts
 373f9c4d5a302b8bd4b78e6d7064ceab5d1017d0ba8943b35cca14afbc67e80e  frontend/src/fog-ui/fog/palette.tsx
 d1553098e7b8355480b0f23a58279a14f268508e23b9e0e4b02ff2423f20da45  frontend/src/fog-ui/fog/return-to.ts
-81730b55d33115e6f3a6d59f1f0c9b3d10c986cfc7e6ddf5c8b9bf03913bac0a  frontend/src/fog-ui/fog/sidebar.tsx
-8dda461682cc27390b62ca82ef2bedbfe85ae38ebfaa0a44e9ab16947fad40c9  frontend/src/fog-ui/fog/table-classes.ts
+799e0b60cf2d22359c717f85cf298a3b3e1632d3fa8a6bfc765b21b875e0cd7f  frontend/src/fog-ui/fog/sidebar.tsx
+2428c24a7222c994ab80c31b8e82fae2f0cb454c7272f0e267a7f3a10ba85803  frontend/src/fog-ui/fog/table-classes.ts
 c778992d3e911377827d2fc315a60b5a52f761bdecb02e786bcf1e70580af465  frontend/src/fog-ui/fog/table-engine.ts
 1212b3d0b2d6e200391fea5f5327348dc0596bc85501398b7fc77c017a24b9b2  frontend/src/fog-ui/fog/table-filter-bar.tsx
 2e06ed0ea00b2a955a073f371fdbc6af7701a47d12b88f8b5e5add8ee1336445  frontend/src/fog-ui/fog/table-params.ts
@@ -17,7 +21,7 @@ ba4aa91a6bac74e288f6b22696dbff021b72679350fd30f756d235dbe97e5eac  frontend/src/f
 97df260ccf26e82a77eaac69a572952a792e2dc7c01c4781db56f2fc61659ab7  frontend/src/fog-ui/fog/table.tsx
 dfcc32b913ad34e72dd6f49181e701b9132f564d57f1baca7592f82528372d35  frontend/src/fog-ui/fog/toaster.tsx
 ad0936f84f1df79d3697bfbff9c18f8ad58431c1cbaf2359c6a853b0fcc9f28b  frontend/src/fog-ui/hooks/use-mobile.ts
-a5be3050ac0e1924ccab299c9d5125d753c23e4b95ccc58a6e321d3ae57ab45b  frontend/src/fog-ui/theme.css
+bb6d72037f26eac7592dad11ae83fe28baebc3a443828ff5aa076c42ad87ed76  frontend/src/fog-ui/theme.css
 104b2f9f4f13c462983bbe4fe37ad479c64db11a6e43cd468fd2bb1c5ec8fac2  frontend/src/fog-ui/ui/alert-dialog.tsx
 f757031690c648e3b115907bff6ded599076ea7245715d32b98dad2bd2153899  frontend/src/fog-ui/ui/avatar.tsx
 79dd6f75f8136394442202d6b8b922fb269eaad0a5dba579397c9d5b41f893bb  frontend/src/fog-ui/ui/button.tsx

@@ -25,4 +25,6 @@ The setting belongs to that browser, so it's done once on each screen.
   something when asked.
 
 A screen starts within a couple of seconds. With Relay connected on
-Stream's Integrations tab in fog, it starts at once.
+Stream's Integrations tab in fog (or, without fog, with Relay's address
+and login set on Stream; see [Connect Stream to other apps](connect-other-apps.md)),
+it starts at once.

@@ -22,8 +22,10 @@ routes: ["/playback", "/settings?tab=jobs"]
 
 **Fix**
 
-1. In fog, check the share the library reads is mounted: fog lists a share
-   that isn't among its issues.
+1. Check the folder is there for Stream to read. On fog, check the share
+   it lives on is mounted: fog lists a share that isn't among its issues.
+   Without fog, check the folder is mounted into Stream's containers, and
+   the share under it is mounted on the machine.
 2. Scan the library again: in the sidebar, open the library's menu and
    choose **Scan library files**.
 
@@ -59,9 +61,11 @@ routes: ["/playback", "/settings?tab=jobs"]
 
 1. Open the [Playback](/playback) page. **Plays that ended on an error**
    links to each failed play and why it failed.
-2. If the transcoder isn't running: in fog, open Stream's page and restart
-   it. The transcoder is one of Stream's processes, and its logs are on the
-   same page.
+2. If the transcoder isn't running, start it. On fog, open Stream's page
+   and restart it: the transcoder is one of Stream's processes, and its
+   logs are on the same page. Without fog, start Stream's transcoder
+   (`bin/transcoder`, a container of its own beside the web server) and
+   read its log.
 3. For a damaged file, replace it where it came from, in Sonarr or Radarr.
 
 ## Playback is slow to start, or stutters
@@ -79,9 +83,10 @@ routes: ["/playback", "/settings?tab=jobs"]
 - On the [Playback](/playback) page, **Live conversions** lists the files
   converted most. Optimize them, so they play from a copy made ahead of
   time.
-- Give Stream's transcoder the server's GPU: in fog, add the render node
-  (`/dev/dri/renderD128`, most often) to the transcoder process's devices
-  in Stream's spec, and approve it. Fog's
+- Give Stream's transcoder the server's GPU, `/dev/dri/renderD128`: it
+  converts in hardware by itself once it can see it. Without fog, pass the
+  device into the transcoder's container. On fog, add it to the
+  transcoder process's devices in Stream's spec, and approve it. Fog's
   [home network and devices](https://github.com/fogapp/fog/blob/main/docs/lan-and-devices.md)
   page says how.
 - Let another machine convert: a Mac in
@@ -126,10 +131,12 @@ now. See [Sign in a TV](tasks/sign-in-a-tv.md).
 
 **Fix**
 
-Use the YouTube folder fog mounts at `/media/youtube`. If it isn't
-offered, check that Stream's spec in fog mounts it. If it can't be written,
-check the share it lives on is mounted and Stream's files there may be
-written; fog lists a share that isn't mounted among its issues.
+- **On fog**, use the YouTube folder fog mounts at `/media/youtube`. If it
+  isn't offered, check that Stream's spec in fog mounts it. If it can't be
+  written, check the share it lives on is mounted and Stream's files there
+  may be written; fog lists a share that isn't mounted among its issues.
+- **Without fog**, mount a folder into Stream's containers that isn't
+  read-only, and that the user Stream runs as may write to.
 
 ## The settings cog has a dot
 
@@ -149,9 +156,11 @@ runs and can run it again. A later run that succeeds clears the dot.
 **Why**
 
 Hook isn't connected, so search can't ask for films and shows you don't
-have.
+have. Without Hook, there is no telescope: nothing is wrong.
 
 **Fix**
 
-In fog, connect **Hook › Library** on Stream's Integrations tab. The
-telescope appears once Stream redeploys.
+On fog, connect **Hook › Library** on Stream's Integrations tab. The
+telescope appears once Stream redeploys. Without fog, set `HOOK_URL` and
+`HOOK_API_TOKEN` on Stream and restart it. See
+[Connect Stream to other apps](tasks/connect-other-apps.md).
