@@ -1,7 +1,7 @@
 {
   "$comment": "Managed by fog-ui (http://gitea.lan/matthew/fog-ui.git). Files under \"dir\" are copies; change them in fog-ui and run `fog-ui update`.",
   "source": "http://gitea.lan/matthew/fog-ui.git",
-  "commit": "fd911a2bfe80",
+  "commit": "49c6b6d020b1",
   "frontend": "frontend",
   "dir": "frontend/src/fog-ui",
   "items": [

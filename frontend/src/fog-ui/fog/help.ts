@@ -56,4 +56,7 @@ function useHelpHotkey(open: () => void, enabled = true) {
   }, [open, enabled])
 }
 
-export { currentScheme, fogOrigin, helpUrl, useHelpHotkey }
+/** Help asked for on the app's help page (?, or the dock's button): the page's search takes it. */
+const HELP_SEARCH_EVENT = "fog:help-search"
+
+export { currentScheme, fogOrigin, HELP_SEARCH_EVENT, helpUrl, useHelpHotkey }

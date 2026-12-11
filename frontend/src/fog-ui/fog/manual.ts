@@ -150,3 +150,191 @@ export function resolveManualLink(from: string, href: string): ManualLink {
   }
   return { kind: "page", path: parts.join("/"), anchor: anchor || undefined }
 }
+
+/** The manual's parts, in reading order, for its table of contents. */
+export interface ManualGroup {
+  label: string
+  pages: ManualPage[]
+}
+
+/** The pages grouped by what they're for: start here, how to, how it works, when something's wrong. */
+export function groupManual(pages: ManualPage[]): ManualGroup[] {
+  const label = (p: string) =>
+    p === "overview"
+      ? "Start here"
+      : p.startsWith("tasks/")
+        ? "How to"
+        : p.startsWith("concepts/")
+          ? "How it works"
+          : p === "troubleshooting"
+            ? "When something's wrong"
+            : "More"
+  const groups: ManualGroup[] = []
+  for (const page of pages) {
+    const l = label(page.path)
+    const last = groups[groups.length - 1]
+    if (last?.label === l) last.pages.push(page)
+    else groups.push({ label: l, pages: [page] })
+  }
+  return groups
+}
+
+/** A heading of a page: its level (2 or 3), its words, its anchor. */
+export interface ManualHeading {
+  level: 2 | 3
+  text: string
+  anchor: string
+}
+
+/** The page's ## and ### headings, outside code, for "On this page". */
+export function headingsOf(page: ManualPage): ManualHeading[] {
+  return sectionsOf(page)
+    .filter((s) => s.heading)
+    .map((s) => ({ level: s.level as 2 | 3, text: s.heading, anchor: anchorOf(s.heading) }))
+}
+
+interface Section {
+  level: number
+  heading: string
+  text: string
+}
+
+function sectionsOf(page: ManualPage): Section[] {
+  const sections: Section[] = [{ level: 1, heading: "", text: "" }]
+  let fence = false
+  for (const line of page.body.split("\n")) {
+    if (/^\s*(```|~~~)/.test(line)) fence = !fence
+    const h = fence ? null : /^(#{2,3})\s+(.+?)\s*#*\s*$/.exec(line)
+    if (h) sections.push({ level: h[1]!.length, heading: plain(h[2]!), text: "" })
+    else sections[sections.length - 1]!.text += line + "\n"
+  }
+  return sections
+}
+
+/** Markdown's words without its marks: links keep their text, code its contents. */
+function plain(md: string): string {
+  return md
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/[*`]/g, "")
+    .replace(/<[^>]+>/g, "")
+    .trim()
+}
+
+/** One place in the manual a search found. */
+export interface ManualHit {
+  path: string
+  title: string
+  /** The section's heading, or "" for the top of the page. */
+  heading: string
+  anchor?: string
+  /** A sentence or a row around the words, for reading in the list. */
+  snippet: string
+}
+
+const STOP = new Set(["a", "an", "and", "the", "to", "of", "in", "on", "is", "it", "for", "my", "i", "how", "do", "does", "what", "why", "can", "with"])
+
+function words(s: string): string[] {
+  return s
+    .toLowerCase()
+    .replace(/['’]/g, "")
+    .split(/[^\p{L}\p{N}_]+/u)
+    .filter(Boolean)
+}
+
+/**
+ * The sections of the manual with every word of query (each the start of a
+ * word there), best first: a heading that says it, then a title that does,
+ * then how often. As fog searches a manual, so it finds the same.
+ */
+export function searchManual(pages: ManualPage[], query: string, limit = 20): ManualHit[] {
+  const asked = words(query)
+  const terms = asked.filter((w) => !STOP.has(w))
+  const want = terms.length ? terms : asked
+  if (!want.length) return []
+  const scored: { hit: ManualHit; score: number }[] = []
+  for (const page of pages) {
+    for (const s of sectionsOf(page)) {
+      const head = words(s.heading || page.title)
+      const title = words(page.title)
+      const body = words(plain(s.text) + " " + (s.heading ? "" : page.summary))
+      let score = 0
+      let all = true
+      for (const w of want) {
+        const inHead = head.filter((x) => x.startsWith(w)).length
+        const inTitle = title.filter((x) => x.startsWith(w)).length
+        const inBody = body.filter((x) => x.startsWith(w)).length
+        if (!inHead && !inTitle && !inBody) {
+          all = false
+          break
+        }
+        score += inHead * 10 + inTitle * 4 + Math.min(inBody, 5)
+      }
+      if (!all) continue
+      if (s.heading && s.heading.toLowerCase() === query.trim().toLowerCase()) score += 50
+      scored.push({
+        score,
+        hit: {
+          path: page.path,
+          title: page.title,
+          heading: s.heading,
+          anchor: s.heading ? anchorOf(s.heading) : undefined,
+          snippet: snippetOf(s.text, want) || (s.heading ? "" : page.summary),
+        },
+      })
+    }
+  }
+  return scored
+    .sort((a, b) => b.score - a.score)
+    .slice(0, limit)
+    .map((s) => s.hit)
+}
+
+/** The block of text (a paragraph, a list item, a table row) with most of the words. */
+function snippetOf(text: string, want: string[]): string {
+  const blocks: string[] = []
+  let cur: string[] = []
+  let fence = false
+  const flush = () => {
+    if (cur.length) blocks.push(cur.join(" "))
+    cur = []
+  }
+  for (const raw of text.split("\n")) {
+    if (/^\s*(```|~~~)/.test(raw)) {
+      fence = !fence
+      flush()
+      continue
+    }
+    if (fence) continue
+    const line = raw.trim()
+    if (!line) {
+      flush()
+      continue
+    }
+    if (/^\|/.test(line)) {
+      flush()
+      const cells = line.split("|").map((c) => plain(c)).filter(Boolean)
+      if (cells.length && !cells.every((c) => /^:?-+:?$/.test(c))) blocks.push(cells.length > 1 ? `${cells[0]}: ${cells.slice(1).join(" · ")}` : cells[0]!)
+      continue
+    }
+    if (/^([-*+]|\d+\.)\s/.test(line)) {
+      flush()
+      cur.push(line.replace(/^([-*+]|\d+\.)\s+/, ""))
+      continue
+    }
+    cur.push(line.replace(/^>\s?/, ""))
+  }
+  flush()
+  let best = ""
+  let bestN = 0
+  for (const b of blocks.map(plain)) {
+    const ws = words(b)
+    const n = want.filter((w) => ws.some((x) => x.startsWith(w))).length
+    if (n > bestN) {
+      best = b
+      bestN = n
+    }
+  }
+  if (!best) best = blocks.map(plain).find((b) => words(b).length >= 4) ?? ""
+  return best.length > 220 ? best.slice(0, 217).replace(/\s+\S*$/, "") + "…" : best
+}

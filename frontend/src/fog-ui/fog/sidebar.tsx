@@ -16,7 +16,7 @@ import {
 import { SidebarFooter, SidebarHeader, SidebarRail, useSidebar } from "@/fog-ui/ui/sidebar"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/fog-ui/ui/tooltip"
 import { FogHelpSheet } from "@/fog-ui/fog/help-sheet"
-import { useHelpHotkey } from "@/fog-ui/fog/help"
+import { HELP_SEARCH_EVENT, useHelpHotkey } from "@/fog-ui/fog/help"
 import type { BundledManual } from "@/fog-ui/fog/manual"
 
 /** An element the sidebar fills in: the app's router link (or a button). */
@@ -295,6 +295,11 @@ function SettingsCog({
  * bottom. Anything else an app had in its footer (theme, sign out, its
  * version) goes in the avatar's menu.
  */
+function onPath(base: string): boolean {
+  const p = window.location.pathname
+  return p === base || p.startsWith(base.replace(/\/$/, "") + "/")
+}
+
 export function SidebarDock({
   user,
   menu,
@@ -329,15 +334,22 @@ export function SidebarDock({
    * on fog. On fog, `fogUrl` is fog's address (the app's sign-in issuer) and
    * the sheet reads from fog; without fog, `manual` is the manual the app
    * bundles, read in the browser, with `name` what the app is called and
-   * `onNavigate` its router's navigate, for links to its screens.
+   * `onNavigate` its router's navigate, for links to its screens. `page`
+   * is the path of the app's help page (FogManualPage), when it has one:
+   * the sheet links there, and on that page ? is the page's, not the sheet's.
    */
-  help?: { app: string; fogUrl?: string; manual?: BundledManual; name?: string; onNavigate?: (to: string) => void }
+  help?: { app: string; fogUrl?: string; manual?: BundledManual; name?: string; onNavigate?: (to: string) => void; page?: string }
 }) {
   const { state, isMobile } = useSidebar()
   const collapsed = state === "collapsed" && !isMobile
   const unread = notifications?.unread ?? 0
   const [helpOpen, setHelpOpen] = useState(false)
-  const openHelp = useCallback(() => setHelpOpen(true), [])
+  const helpPage = help?.page
+  const openHelp = useCallback(() => {
+    // On the help page the sheet would only repeat it: help there is its search.
+    if (helpPage && onPath(helpPage)) window.dispatchEvent(new Event(HELP_SEARCH_EVENT))
+    else setHelpOpen(true)
+  }, [helpPage])
   useHelpHotkey(openHelp, !!help)
 
   return (
@@ -395,7 +407,11 @@ export function SidebarDock({
         <span className="flex-1 group-data-[collapsible=icon]:hidden" />
 
         {help ? (
-          <DockButton label="Help" slot={<button type="button" onClick={openHelp} />} active={helpOpen}>
+          <DockButton
+            label="Help"
+            slot={<button type="button" onClick={openHelp} />}
+            active={helpOpen || (!!helpPage && onPath(helpPage))}
+          >
             <CircleHelpIcon aria-hidden />
           </DockButton>
         ) : null}

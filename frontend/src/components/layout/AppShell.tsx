@@ -1,7 +1,7 @@
 import { Suspense, useEffect, useState, type CSSProperties } from "react";
 import { HintProvider } from "@/fog-ui/fog/hint";
 import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
-import { Moon, Search, Sun, Tv, Users } from "lucide-react";
+import { BookOpen, Moon, Search, Sun, Tv, Users } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/api/client";
 import { LIBRARY_KIND_ICONS } from "@/lib/libraries";
@@ -208,6 +208,12 @@ function StreamSidebar({ onSearch }: { onSearch: () => void }) {
                 </Link>
               </DropdownMenuItem>
             )}
+            <DropdownMenuItem asChild>
+              <Link to="/help" onClick={closeSheet}>
+                <BookOpen aria-hidden />
+                Help
+              </Link>
+            </DropdownMenuItem>
             <DropdownMenuItem onSelect={toggle}>
               <ThemeIcon aria-hidden />
               {theme === "dark" ? "Light theme" : "Dark theme"}
@@ -221,8 +227,9 @@ function StreamSidebar({ onSearch }: { onSearch: () => void }) {
           active: pathname.startsWith("/notifications"),
         }}
         // A kid profile gets the watching, not the running (PROPOSAL §7.4).
-        // On fog, help reads from fog; anywhere else, Stream's own manual.
-        help={fog ? { app: fog.app, fogUrl: fog.url } : { app: "stream", name: "Stream", manual, onNavigate: (to) => navigate(to) }}
+        // On fog, the sheet reads from fog; anywhere else, Stream's own manual.
+        // The sheet links to the whole manual, at Help (/help).
+        help={{ app: fog?.app ?? "stream", fogUrl: fog?.url, name: "Stream", manual, onNavigate: (to) => navigate(to), page: "/help" }}
         settings={
           kid
             ? undefined

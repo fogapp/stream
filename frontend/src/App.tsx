@@ -41,6 +41,7 @@ const ClipDetail = lazy(() => viewingPages.ClipDetail().then((module) => ({ defa
 const Login = lazy(() => import("@/pages/Login").then((module) => ({ default: module.Login })));
 const SigninComplete = lazy(() => import("@/pages/SigninHandoff").then((module) => ({ default: module.SigninComplete })));
 const SigninLink = lazy(() => import("@/pages/SigninHandoff").then((module) => ({ default: module.SigninLink })));
+const Help = lazy(() => import("@/pages/Help").then((module) => ({ default: module.Help })));
 const Pair = lazy(() => import("@/pages/Pair").then((module) => ({ default: module.Pair })));
 const Live = lazy(() => import("@/pages/Live").then((module) => ({ default: module.Live })));
 const LiveWatch = lazy(() => import("@/pages/LiveWatch").then((module) => ({ default: module.LiveWatch })));
@@ -188,6 +189,7 @@ function ProfileRoutes() {
         <Route path="files/:id" element={grownUps(<FileDetail />)} />
         <Route path="notifications" element={<Notifications />} />
         <Route path="downloads" element={<Downloads />} />
+        <Route path="help/*" element={<Help />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
       </Routes>

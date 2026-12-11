@@ -2,48 +2,17 @@
 // help sheet. The same pages fog serves, opened the same way (the page for
 // the screen in view); what only fog has (its reference, its own pages) is
 // not here, and a link to it is its words alone.
-import { Children, isValidElement, useEffect, useRef, useState, type ReactNode } from "react"
-import ReactMarkdown from "react-markdown"
-import remarkGfm from "remark-gfm"
-import {
-  anchorOf,
-  loadManual,
-  pageForRoute,
-  resolveManualLink,
-  type BundledManual,
-  type ManualPage,
-} from "@/fog-ui/fog/manual"
-
-function textOf(children: ReactNode): string {
-  return Children.toArray(children)
-    .map((c) =>
-      typeof c === "string" || typeof c === "number"
-        ? String(c)
-        : isValidElement<{ children?: ReactNode }>(c)
-          ? textOf(c.props.children)
-          : "",
-    )
-    .join("")
-}
-
-function heading(Tag: "h2" | "h3", cls: string) {
-  return function Heading({ children }: { children?: ReactNode }) {
-    return (
-      <Tag id={anchorOf(textOf(children))} className={cls}>
-        {children}
-      </Tag>
-    )
-  }
-}
-
-const H2 = heading("h2", "pt-4 text-base font-semibold")
-const H3 = heading("h3", "pt-2 font-semibold")
+import { useEffect, useRef, useState } from "react"
+import { BookOpenIcon } from "lucide-react"
+import { ManualBody } from "@/fog-ui/fog/manual-body"
+import { loadManual, pageForRoute, type BundledManual, type ManualPage } from "@/fog-ui/fog/manual"
 
 function ManualHelp({
   manual,
   name,
   route,
   onNavigate,
+  onOpenPage,
 }: {
   manual: BundledManual
   /** What the app is called: "Stream help". */
@@ -52,6 +21,8 @@ function ManualHelp({
   route: string
   /** Open one of the app's screens; the sheet closes behind it. */
   onNavigate: (to: string) => void
+  /** Open this page in the app's help page, whole; no link to it when left out. */
+  onOpenPage?: (path: string) => void
 }) {
   const [pages, setPages] = useState<ManualPage[] | null>(null)
   const [failed, setFailed] = useState(false)
@@ -86,70 +57,23 @@ function ManualHelp({
   return (
     <div className="h-full overflow-y-auto" data-fog="help-local">
       <div ref={top} className="space-y-3 px-5 pt-5 pb-8 text-sm leading-relaxed text-foreground">
-        <p className="text-xs text-muted-foreground">{name} help</p>
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-xs text-muted-foreground">{name} help</p>
+          {onOpenPage ? (
+            <button
+              type="button"
+              className="inline-flex items-center gap-1.5 text-xs text-primary hover:underline"
+              onClick={() => onOpenPage(page.path)}
+            >
+              <BookOpenIcon aria-hidden className="size-3.5" />
+              Open in Help
+            </button>
+          ) : null}
+        </div>
         <h1 className="text-lg font-semibold leading-snug">{page.title}</h1>
         {page.summary ? <p className="text-muted-foreground">{page.summary}</p> : null}
-        <ReactMarkdown
-          remarkPlugins={[remarkGfm]}
-          components={{
-            a: ({ children, href = "" }) => {
-              const link = resolveManualLink(page.path, href)
-              switch (link.kind) {
-                case "page":
-                  return (
-                    <button
-                      type="button"
-                      className="text-primary underline underline-offset-2"
-                      onClick={() => setAt({ path: link.path, anchor: link.anchor })}
-                    >
-                      {children}
-                    </button>
-                  )
-                case "screen":
-                  return (
-                    <a
-                      href={link.to}
-                      className="text-primary underline underline-offset-2"
-                      onClick={(e) => {
-                        e.preventDefault()
-                        onNavigate(link.to)
-                      }}
-                    >
-                      {children}
-                    </a>
-                  )
-                case "web":
-                  return (
-                    <a href={link.href} target="_blank" rel="noreferrer" className="text-primary underline underline-offset-2">
-                      {children}
-                    </a>
-                  )
-                default:
-                  return <>{children}</>
-              }
-            },
-            h1: H2,
-            h2: H2,
-            h3: H3,
-            ul: ({ children }) => <ul className="list-disc space-y-1 pl-5">{children}</ul>,
-            ol: ({ children }) => <ol className="list-decimal space-y-1 pl-5">{children}</ol>,
-            code: ({ children }) => <code className="rounded border bg-muted px-1 font-mono text-xs">{children}</code>,
-            pre: ({ children }) => (
-              <pre className="overflow-x-auto rounded-md border bg-muted p-3 text-xs [&_code]:border-0 [&_code]:p-0">{children}</pre>
-            ),
-            table: ({ children }) => (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">{children}</table>
-              </div>
-            ),
-            th: ({ children }) => <th className="border-b py-1.5 pr-3 font-medium text-muted-foreground">{children}</th>,
-            td: ({ children }) => <td className="border-b py-1.5 pr-3 align-top">{children}</td>,
-            img: ({ alt }) => <span className="text-muted-foreground">[{alt || "picture"}]</span>,
-          }}
-        >
-          {page.body}
-        </ReactMarkdown>
-        <nav aria-label="More in this manual" className="mt-6 border-t pt-4">
+        <ManualBody page={page} onPage={(path, anchor) => setAt({ path, anchor })} onScreen={onNavigate} />
+        <nav aria-label="More in this manual" className="mt-6 border-t border-border pt-4">
           <p className="pb-1 text-xs text-muted-foreground">More in {name}'s manual</p>
           <ul className="space-y-0.5">
             {pages.map((p) => (
