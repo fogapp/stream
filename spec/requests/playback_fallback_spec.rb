@@ -85,7 +85,35 @@ RSpec.describe "Playback fallback", type: :request do
     fall_back(picture["id"], "stalled", position: 31.0)
     expect(response).to have_http_status(:conflict)
     expect(json["errors"].sole).to eq("This couldn't be played on Chrome on macOS. Tried repackaging: the browser wouldn't open it at 0:12; " \
-      "converting the sound: the browser wouldn't open it at 0:30; converting the picture: it stopped getting anywhere at 0:31.")
+      "converting the sound: the browser wouldn't open it at 0:30; converting the picture and the sound: it stopped getting anywhere at 0:31.")
+  end
+
+  it "tells two conversions of the same picture apart when it says what it tried" do
+    first = play(movie_with("h264_aac.mp4"))
+    picture = fall_back(first["id"], "decode")
+    both = fall_back(picture["id"], "decode")
+    fall_back(both["id"], "decode")
+    expect(json["errors"].sole).to end_with("Tried playing as-is: the browser couldn't decode it at 0:12; converting the picture: the browser " \
+      "couldn't decode it at 0:12; converting the picture and the sound: the browser couldn't decode it at 0:12.")
+  end
+
+  # Headphones gone or an audio driver stuck, which Chrome calls a MediaError 3 too.
+  it "tries the same way once more when the device couldn't play sound, then says so, and learns nothing" do
+    movie = movie_with("h264_aac.mp4")
+    cause = "MediaError 3: PipelineStatus::AUDIO_RENDERER_ERROR: audio render error"
+    first = play(movie)
+    again = fall_back(first["id"], "sound_output", cause: cause)
+    expect(response).to have_http_status(:created)
+    expect(again).to include("method" => "direct", "resume_at" => 12.0)
+    expect(again["fallback"]).to include("failure_class" => "sound_output", "upgradable" => false)
+
+    # A page from before this class still calls it a decode.
+    fall_back(again["id"], "decode", cause: cause)
+    expect(response).to have_http_status(:conflict)
+    expect(json["errors"].sole).to eq("Chrome on macOS couldn't play any sound, so the video stopped. " \
+      "Check this device's sound output, then play it again.")
+    expect(Playability.count).to eq(0)
+    expect(play(movie)["method"]).to eq("direct")
   end
 
   it "answers a second report of the same failure with the session it already carried on as" do

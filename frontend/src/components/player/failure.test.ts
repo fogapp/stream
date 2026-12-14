@@ -25,6 +25,13 @@ describe("mediaErrorFailure", () => {
     expect(mediaErrorFailure(error(2))?.failureClass).toBe("network");
   });
 
+  it("tells a device that can't play sound from a stream it couldn't decode", () => {
+    const said = "PipelineStatus::AUDIO_RENDERER_ERROR: audio render error";
+    expect(mediaErrorFailure(error(3, said))).toEqual({ failureClass: "sound_output", cause: `MediaError 3: ${said}` });
+    expect(hlsMediaFailure("bufferAppendError", `MediaError 3: ${said}`).failureClass).toBe("sound_output");
+    expect(mediaErrorFailure(error(3, "AUDIO_RENDERER_ERROR_SPLICE_FAILED"))?.failureClass).toBe("decode");
+  });
+
   it("lets an abort the viewer caused go", () => {
     expect(mediaErrorFailure(error(1))).toBeNull();
     expect(mediaErrorFailure(null)).toBeNull();

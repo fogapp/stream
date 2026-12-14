@@ -45,11 +45,17 @@ RSpec.describe ToolRunner do
       expect(lines.size).to eq(3)
 
       expect { described_class.each_line(%w[sleep 5], idle_timeout: 1) { nil } }
-        .to raise_error(ToolRunner::Timeout, /went quiet for 1s/)
+        .to raise_error(ToolRunner::Timeout, /went quiet (and read nothing )?for 1s/)
     end
   end
 
   describe ".run_advancing" do
+    # These stand-ins read nothing of their own, but on Linux a shell's
+    # /proc/<pid>/io counts the reads of every child it has reaped: each
+    # `sleep` the loop runs loads libc, so its rchar climbs forever and a
+    # stalled loop never times out. Say what they read instead.
+    before { allow(described_class).to receive(:bytes_read).and_return(4096) }
+
     it "lets a slow tool run as long as its progress keeps moving" do
       script = "for i in 1 2 3 4 5 6; do echo out_time_us=$i; sleep 0.4; done; echo done >&2"
       result = described_class.run_advancing([ "sh", "-c", script ], stall_timeout: 1)
@@ -63,7 +69,7 @@ RSpec.describe ToolRunner do
       script = "while true; do echo out_time_us=7; echo progress=continue; sleep 0.2; done; touch #{marker}"
 
       expect { described_class.run_advancing([ "sh", "-c", script ], stall_timeout: 1) }
-        .to raise_error(ToolRunner::Timeout, /stopped advancing for 1s/)
+        .to raise_error(ToolRunner::Timeout, /stopped advancing (and read nothing )?for 1s/)
       sleep 0.5
       expect(marker).not_to exist
     end
@@ -72,6 +78,32 @@ RSpec.describe ToolRunner do
       script = "while true; do echo out_time_us=N/A; sleep 0.2; done"
       expect { described_class.run_advancing([ "sh", "-c", script ], stall_timeout: 1) }
         .to raise_error(ToolRunner::Timeout, /stopped advancing/)
+    end
+  end
+
+  # Bytes read come from /proc (Linux only), so they're stubbed here.
+  describe "reading as progress" do
+    it "lets a tool that says nothing run while it keeps reading" do
+      read = 0
+      allow(described_class).to receive(:bytes_read) { read += 1_000_000 }
+
+      result = described_class.run_advancing([ "sh", "-c", "sleep 2.5; echo out_time_us=N/A" ], stall_timeout: 1)
+
+      expect(result).to be_success
+    end
+
+    it "gives up on a tool that says nothing and reads nothing, and says it read nothing" do
+      allow(described_class).to receive(:bytes_read).and_return(4096)
+
+      expect { described_class.each_line(%w[sleep 5], idle_timeout: 1) { nil } }
+        .to raise_error(ToolRunner::Timeout, "sleep went quiet and read nothing for 1s")
+    end
+
+    it "times out as before where bytes read can't be known" do
+      allow(described_class).to receive(:bytes_read).and_return(nil)
+
+      expect { described_class.each_line(%w[sleep 5], idle_timeout: 1) { nil } }
+        .to raise_error(ToolRunner::Timeout, "sleep went quiet for 1s")
     end
   end
 
@@ -94,13 +126,15 @@ RSpec.describe ToolRunner do
     end
 
     it "stands still in advancing mode too, then stalls on its own clock" do
+      # A loop that reads nothing (see .run_advancing above).
+      allow(described_class).to receive(:bytes_read).and_return(4096)
       holding = true
       Thread.new { sleep 2; holding = false }
       script = "echo out_time_us=1; while true; do echo out_time_us=1; sleep 0.2; done"
 
       started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       expect { described_class.run_advancing([ "sh", "-c", script ], stall_timeout: 1, hold: -> { holding }) }
-        .to raise_error(ToolRunner::Timeout, /stopped advancing for 1s/)
+        .to raise_error(ToolRunner::Timeout, /stopped advancing (and read nothing )?for 1s/)
       expect(Process.clock_gettime(Process::CLOCK_MONOTONIC) - started).to be > 2.5
     end
 

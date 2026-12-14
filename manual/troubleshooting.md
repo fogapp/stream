@@ -160,7 +160,9 @@ have. Without Hook, there is no telescope: nothing is wrong.
 
 **Fix**
 
-On fog, connect **Hook › Library** on Stream's Integrations tab. The
+On fog, press **Connect** on Hook's card in
+[Settings › Integrations](/settings?tab=integrations), or connect
+**Hook › Library** on Stream's Integrations tab in fog. The
 telescope appears once Stream redeploys. Without fog, set `HOOK_URL` and
 `HOOK_API_TOKEN` on Stream and restart it. See
 [Connect Stream to other apps](tasks/connect-other-apps.md).

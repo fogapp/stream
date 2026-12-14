@@ -26,7 +26,8 @@ RSpec.describe PrepareAiringsJob do
     airing("Gone", 1.hour.from_now, state: "missing")
 
     expect { described_class.perform_now }.to have_enqueued_job(IndexKeyframesJob).exactly(2).times
-    expect(IndexKeyframesJob).to have_been_enqueued.with(on_now.id)
-    expect(IndexKeyframesJob).to have_been_enqueued.with(soon.id)
+    # Ahead of the heavy queue's backlog: in the file's own place, the scan started long after it aired.
+    expect(IndexKeyframesJob).to have_been_enqueued.with(on_now.id).at_priority(Media::AnalysisPriority::URGENT)
+    expect(IndexKeyframesJob).to have_been_enqueued.with(soon.id).at_priority(Media::AnalysisPriority::URGENT)
   end
 end

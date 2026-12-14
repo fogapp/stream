@@ -31,6 +31,18 @@ RSpec.describe "Settings attention", type: :request do
     expect(attention).to eq([])
   end
 
+  it "reads every job's latest run in one query, however many jobs there are" do
+    ManagedJobs::ALL.each do |definition|
+      JobRun.create!(job_key: definition.key, trigger: "system", status: "failed", created_at: 2.minutes.ago)
+      JobRun.create!(job_key: definition.key, trigger: "system", status: "succeeded")
+    end
+    JobRun.create!(job_key: "produce_backup", trigger: "system", status: "failed", created_at: 1.minute.from_now)
+
+    runs = count_queries(matching: /FROM "job_runs"/) { attention }
+    expect(runs.size).to eq(1)
+    expect(attention).to eq([ { "section" => "jobs", "reason" => "#{ManagedJobs.find("produce_backup").label} failed" } ])
+  end
+
   it "keeps jobs, an admin's console, from members, and answers nothing to a kid profile" do
     JobRun.create!(job_key: "produce_backup", trigger: "system", status: "failed")
     expect(attention(create_user(household: household))).to eq([])

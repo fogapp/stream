@@ -30,6 +30,10 @@ module Media
         @file = file
         @video = video
         @trickplay = T.let(Trickplay.find_or_initialize_by(media_file: file), Trickplay)
+        # One built from the file becomes the file's trickplay, and a part
+        # that saves the file after this one (the keyframe index) would save
+        # it unrendered when no sheet came out: it's this part's to save.
+        file.association(:trickplay).reset if @trickplay.new_record?
         @version = T.let(@trickplay.version + 1, Integer)
         @target = T.let(@trickplay.directory.join(@version.to_s), Pathname)
         @interval = T.let(TrickplayBuilder.interval_for(file.duration_seconds.to_f), Integer)
@@ -74,7 +78,14 @@ module Media
       sig { override.params(result: T.nilable(ToolRunner::Result), keyframes_ms: T::Array[Integer]).void }
       def finish(result, keyframes_ms)
         sheets = @target.glob("sheet-*.webp").size
-        raise ToolRunner::Error, "ffmpeg wrote no thumbnails" unless sheets.positive?
+        # The read went through and the chain made nothing of it: the file
+        # reads the same way next time, so it's this output that failed, and
+        # what the chain was given is what Needs attention needs to say why.
+        unless sheets.positive?
+          first = keyframes_ms.first&.fdiv(1000)
+          raise OnePass::OutputError, "ffmpeg wrote no thumbnails from #{keyframes_ms.size} keyframes (the first at #{first.inspect} s), " \
+            "one every #{@interval} s from #{Playback::FfmpegArgs.start_time(@file)} s of #{@file.duration_seconds.inspect} s"
+        end
 
         previous = @trickplay.version
         thumbnails = [ (@file.duration_seconds.to_f / @interval).ceil, sheets * COLUMNS * ROWS ].min

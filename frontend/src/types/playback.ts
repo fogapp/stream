@@ -40,7 +40,7 @@ export const PLAYBACK_METHODS = ["direct", "remux", "audio_transcode", "optimize
 export type PlaybackMethod = (typeof PLAYBACK_METHODS)[number];
 
 /** How a play failed, when it carried on a rung down (PlaybackSession::FailureClass). */
-export const FAILURE_CLASSES = ["decode", "unsupported", "stalled", "network", "server"] as const;
+export const FAILURE_CLASSES = ["decode", "unsupported", "stalled", "network", "server", "sound_output"] as const;
 
 export type FailureClass = (typeof FAILURE_CLASSES)[number];
 

@@ -7,6 +7,8 @@ import ReactMarkdown, { defaultUrlTransform, type Components } from "react-markd
 import remarkGfm from "remark-gfm"
 import { cn } from "cn"
 import { anchorOf, resolveManualLink, type ManualPage } from "@/fog-ui/fog/manual"
+import { METHOD_BADGE as METHOD } from "@/fog-ui/fog/manual-api"
+import { ManualModel } from "@/fog-ui/fog/manual-model"
 
 function textOf(children: ReactNode): string {
   return Children.toArray(children)
@@ -22,9 +24,21 @@ function textOf(children: ReactNode): string {
 
 function heading(Tag: "h2" | "h3", cls: string) {
   return function Heading({ children }: { children?: ReactNode }) {
+    const text = textOf(children)
+    // An endpoint of the API's pages: its method as a badge, its path as code.
+    const ep = /^(GET|POST|PUT|PATCH|DELETE)\s+(\/\S*)$/.exec(text)
     return (
-      <Tag id={anchorOf(textOf(children))} className={cls}>
-        {children}
+      <Tag id={anchorOf(text)} className={cn(cls, ep && "flex flex-wrap items-baseline gap-2")}>
+        {ep ? (
+          <>
+            <span className={cn("rounded px-1.5 py-0.5 font-mono text-[0.6875rem] font-semibold tracking-wide", METHOD[ep[1]!])}>
+              {ep[1]}
+            </span>
+            <code className="font-mono text-[0.875em] font-medium break-all">{ep[2]}</code>
+          </>
+        ) : (
+          children
+        )}
       </Tag>
     )
   }
@@ -48,8 +62,23 @@ const SIZES = {
 }
 
 /** react-markdown's safe addresses, and fog-docs: links, which it would blank. */
+// A key and a value: the size of the words around them, set apart without
+// taking the line's height. A key is a keycap; a value is a soft tag.
+const KEY =
+  "inline-block min-w-[1.5em] rounded-[0.3em] border border-border border-b-[2px] bg-background px-[0.35em] py-0 text-center font-sans text-[0.875em] leading-[1.35] font-medium text-foreground align-[0.05em]"
+const VALUE =
+  "rounded-[0.35em] bg-foreground/[0.07] px-[0.4em] py-[0.05em] text-[0.9375em] font-medium whitespace-nowrap text-foreground [box-decoration-break:clone]"
+
 function keepFogDocs(url: string): string {
-  return url.startsWith("fog-docs:") ? url : defaultUrlTransform(url)
+  return url.startsWith("fog-docs:") || url === "key:" || url === "value:" ? url : defaultUrlTransform(url)
+}
+
+function PlainPre({ code, children }: { code: string; children?: ReactNode }) {
+  return (
+    <pre className={cn("overflow-x-auto rounded-md border border-border bg-foreground/[0.04] p-3 [&_code]:border-0 [&_code]:bg-transparent [&_code]:p-0", code)}>
+      {children}
+    </pre>
+  )
 }
 
 function ManualBody({
@@ -58,6 +87,7 @@ function ManualBody({
   onPage,
   onScreen,
   fogDocsHref,
+  pageFor,
 }: {
   page: ManualPage
   size?: "sheet" | "page"
@@ -70,12 +100,20 @@ function ManualBody({
    * without one the link is its words alone.
    */
   fogDocsHref?: (href: string) => string | undefined
+  /** The page a name in a ```model picture is the title of, for its box to link to. */
+  pageFor?: (name: string) => string | undefined
 }) {
   const s = SIZES[size]
   const components: Components = {
     a: ({ children, href = "" }) => {
       const link = resolveManualLink(page.path, href)
       switch (link.kind) {
+        case "chip":
+          return link.chip === "key" ? (
+            <kbd className={KEY}>{children}</kbd>
+          ) : (
+            <span className={VALUE}>{children}</span>
+          )
         case "page":
           return (
             <a
@@ -130,9 +168,13 @@ function ManualBody({
       <blockquote className="border-l-2 border-border pl-4 text-muted-foreground">{children}</blockquote>
     ),
     code: ({ children }) => <code className={cn("rounded border border-border bg-foreground/[0.06] px-1 py-px font-mono", s.code)}>{children}</code>,
-    pre: ({ children }) => (
-      <pre className={cn("overflow-x-auto rounded-md border border-border bg-foreground/[0.04] p-3 [&_code]:border-0 [&_code]:bg-transparent [&_code]:p-0", s.code)}>{children}</pre>
-    ),
+    pre: ({ children }) => {
+      const inner = Children.toArray(children)[0]
+      if (isValidElement<{ className?: string; children?: ReactNode }>(inner) && /\blanguage-model\b/.test(inner.props.className ?? "")) {
+        return <ManualModel text={textOf(inner.props.children)} pageFor={pageFor} onPage={(p) => onPage(p)} />
+      }
+      return <PlainPre code={s.code}>{children}</PlainPre>
+    },
     table: ({ children }) => (
       <div className="overflow-x-auto">
         <table className={cn("w-full text-left", size === "page" ? "text-sm" : "text-xs")}>{children}</table>

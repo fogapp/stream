@@ -78,16 +78,38 @@ module Media
     # Asked for by a play, it runs on the index queue, which nothing pauses
     # while someone watches (HoldHeavyWhileWatchingJob pauses heavy): the
     # play converts meanwhile and the next one repackages.
-    # Otherwise, on the heavy queue.
+    # Otherwise, on the heavy queue: at the priority given (a file about to
+    # air on the Grid, PrepareAiringsJob), or in the file's own place.
     # Queued once however often Play is pressed, and a play isn't taken for
-    # the background scan already waiting: that one may wait for hours.
-    sig { params(file: MediaFile, urgent: T::Boolean).void }
-    def self.scan_later(file, urgent: false)
-      return unless Rails.cache.write("stream/keyframe-scan/#{urgent ? 'play' : 'background'}/#{file.id}", true, unless_exist: true, expires_in: 30.minutes)
+    # the background scan already waiting: that one may wait for days behind
+    # the heavy queue's backlog, so it's queued once until it starts
+    # (scan_started). Queued again on every ask meanwhile, thousands of them
+    # waited 11 days only to find the index made (2026-12-11).
+    sig { params(file: MediaFile, urgent: T::Boolean, priority: T.nilable(Integer)).void }
+    def self.scan_later(file, urgent: false, priority: nil)
+      return unless Rails.cache.write(scan_mark(file, urgent), true, unless_exist: true, expires_in: urgent ? PLAY_MARK : BACKGROUND_MARK)
 
-      priority = urgent ? AnalysisPriority::URGENT : AnalysisPriority.for(file)
-      IndexKeyframesJob.set(queue: urgent ? PLAY_QUEUE : :heavy, priority: priority).perform_later(file.id, true)
+      priority = AnalysisPriority::URGENT if urgent
+      IndexKeyframesJob.set(queue: urgent ? PLAY_QUEUE : :heavy, priority: priority || AnalysisPriority.for(file)).perform_later(file.id, true)
     end
+
+    # How long a queued scan's mark keeps another from being queued. A
+    # play's is short: a play an hour later may as well ask afresh. A
+    # background scan's lasts until it starts, up to this in case the job
+    # is lost.
+    PLAY_MARK = T.let(30.minutes, ActiveSupport::Duration)
+    BACKGROUND_MARK = T.let(12.hours, ActiveSupport::Duration)
+
+    # A background scan has started: the next ask (a rerun, a file about to
+    # air) queues one again.
+    sig { params(file: MediaFile).void }
+    def self.scan_started(file)
+      Rails.cache.delete(scan_mark(file, false))
+    end
+
+    sig { params(file: MediaFile, urgent: T::Boolean).returns(String) }
+    def self.scan_mark(file, urgent) = "stream/keyframe-scan/#{urgent ? 'play' : 'background'}/#{file.id}"
+    private_class_method :scan_mark
 
     # An index a copy can be planned from: one stored, and not the mark of
     # a scan that couldn't be done.

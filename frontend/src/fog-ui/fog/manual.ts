@@ -13,11 +13,49 @@ export interface ManualPage {
   title: string
   summary: string
   routes: string[]
+  /** Where it comes in its section (front matter `order:`), lowest first; then by title. */
+  order?: number
+  /** A how-to's feature: the name of a page in features/ ("grid-tv"), which groups it. */
+  feature?: string
+  /**
+   * The group the page is listed under in its section (front matter
+   * `group:`): "Filing". A how-to without one takes its feature's.
+   */
+  group?: string
+  /**
+   * A resource's place in the app's API (front matter `api:`), for its
+   * endpoints: a tag ("Proposals"), or a path they start with ("/api/v1/matters").
+   */
+  api?: string[]
   /** The page's markdown, without its front matter or a leading title. */
   body: string
 }
 
-/** The manual's pages, in reading order: overview, tasks, concepts, troubleshooting, the rest. */
+/**
+ * The manual's sections, in reading order: a page's is the first whose
+ * prefix its path has. A section with no pages isn't shown.
+ */
+export const SECTIONS: { prefix: string; label: string }[] = [
+  { prefix: "overview", label: "Overview" },
+  { prefix: "start/", label: "Getting started" },
+  { prefix: "features/", label: "Features" },
+  { prefix: "tasks/", label: "How-to guides" },
+  { prefix: "concepts/", label: "Concepts" },
+  { prefix: "resources/", label: "Resources" },
+  { prefix: "troubleshooting", label: "Troubleshooting" },
+  { prefix: "reference/", label: "Reference" },
+  { prefix: "api/", label: "API" },
+  { prefix: "", label: "More" },
+]
+
+/** The index in SECTIONS of the page at path. */
+export function sectionOf(path: string): number {
+  return SECTIONS.findIndex((s) =>
+    s.prefix.endsWith("/") ? path.startsWith(s.prefix) : s.prefix === "" || path === s.prefix || path.startsWith(s.prefix + "/"),
+  )
+}
+
+/** The manual's pages, in reading order: by section (SECTIONS), then order, then title. */
 export async function loadManual(bundled: BundledManual): Promise<ManualPage[]> {
   const keys = Object.keys(bundled).filter((k) => /\.md$/i.test(k))
   const root = commonDir(keys)
@@ -40,13 +78,15 @@ function commonDir(keys: string[]): string {
   return prefix
 }
 
-function byReadingOrder(a: ManualPage, b: ManualPage): number {
-  const rank = (p: string) =>
-    p === "overview" ? 0 : p.startsWith("tasks/") ? 1 : p.startsWith("concepts/") ? 2 : p === "troubleshooting" ? 3 : 4
-  return rank(a.path) - rank(b.path) || a.title.toLowerCase().localeCompare(b.title.toLowerCase())
+export function byReadingOrder(a: ManualPage, b: ManualPage): number {
+  return (
+    sectionOf(a.path) - sectionOf(b.path) ||
+    (a.order ?? Infinity) - (b.order ?? Infinity) ||
+    a.title.toLowerCase().localeCompare(b.title.toLowerCase())
+  )
 }
 
-/** One page: its front matter (title, summary, routes) and its body. */
+/** One page: its front matter (title, summary, routes, order, feature, group, api) and its body. */
 export function parsePage(path: string, text: string): ManualPage {
   let body = text.replace(/\r\n/g, "\n")
   const meta: Record<string, string> = {}
@@ -68,7 +108,30 @@ export function parsePage(path: string, text: string): ManualPage {
     body = body.slice(h1[0].length)
     title ||= h1[1]!.trim()
   }
-  return { path, title: title || path, summary: meta.summary ?? "", routes, body: body.trim() + "\n" }
+  const order = meta.order !== undefined && /^-?\d+(\.\d+)?$/.test(meta.order) ? Number(meta.order) : undefined
+  const api = meta.api ? parseNames(meta.api) : undefined
+  return {
+    path,
+    title: title || path,
+    summary: meta.summary ?? "",
+    routes,
+    ...(order !== undefined ? { order } : {}),
+    ...(meta.feature ? { feature: meta.feature } : {}),
+    ...(meta.group ? { group: meta.group } : {}),
+    ...(api?.length ? { api } : {}),
+    body: body.trim() + "\n",
+  }
+}
+
+/** `[A, "B c"]` or `A`: names, unquoted. */
+function parseNames(raw: string): string[] {
+  return raw
+    .trim()
+    .replace(/^\[/, "")
+    .replace(/\]$/, "")
+    .split(",")
+    .map((s) => unquote(s.trim()))
+    .filter(Boolean)
 }
 
 function parseList(raw: string): string[] {
@@ -134,9 +197,15 @@ export type ManualLink =
   | { kind: "web"; href: string }
   /** A page of fog's, which isn't here without fog: its words alone. */
   | { kind: "fog" }
+  /**
+   * Not a link: a key to press (`[⌘K](key:)`) or a value the app shows or
+   * takes (`[Needs action](value:)`), drawn as a chip. Elsewhere, its words.
+   */
+  | { kind: "chip"; chip: "key" | "value" }
 
 /** Where a link on the page at from leads, in the app's own help. */
 export function resolveManualLink(from: string, href: string): ManualLink {
+  if (href === "key:" || href === "value:") return { kind: "chip", chip: href === "key:" ? "key" : "value" }
   if (href.startsWith("fog-docs:")) return { kind: "fog" }
   if (href.startsWith("/")) return { kind: "screen", to: href }
   if (/^[a-z][a-z0-9+.-]*:/i.test(href)) return { kind: "web", href }
@@ -155,28 +224,60 @@ export function resolveManualLink(from: string, href: string): ManualLink {
 export interface ManualGroup {
   label: string
   pages: ManualPage[]
+  /**
+   * The section's pages by group (front matter `group:`; a how-to takes its
+   * feature's group, else its feature's title), in the order the groups
+   * first come; pages of no group first, unlabelled. Absent when no page in
+   * the section has a group.
+   */
+  sub?: { label: string; pages: ManualPage[]; fold?: boolean }[]
 }
 
-/** The pages grouped by what they're for: start here, how to, how it works, when something's wrong. */
+/** The pages by section (SECTIONS), each in reading order, and by group within one. */
 export function groupManual(pages: ManualPage[]): ManualGroup[] {
-  const label = (p: string) =>
-    p === "overview"
-      ? "Start here"
-      : p.startsWith("tasks/")
-        ? "How to"
-        : p.startsWith("concepts/")
-          ? "How it works"
-          : p === "troubleshooting"
-            ? "When something's wrong"
-            : "More"
   const groups: ManualGroup[] = []
   for (const page of pages) {
-    const l = label(page.path)
+    const { label } = SECTIONS[sectionOf(page.path)]!
     const last = groups[groups.length - 1]
-    if (last?.label === l) last.pages.push(page)
-    else groups.push({ label: l, pages: [page] })
+    if (last?.label === label) last.pages.push(page)
+    else groups.push({ label, pages: [page] })
+  }
+  const features = pages.filter((p) => p.path.startsWith("features/"))
+  const featureOf = (p: ManualPage) => (p.feature ? features.find((f) => f.path === `features/${p.feature}`) : undefined)
+  for (const g of groups) {
+    const tasks = g.pages[0]!.path.startsWith("tasks/")
+    // A how-to comes in its feature's place, then its own.
+    const rank = (p: ManualPage) => {
+      const f = featureOf(p)
+      return f ? features.indexOf(f) : -1
+    }
+    const inOrder = tasks ? [...g.pages].sort((a, b) => rank(a) - rank(b)) : g.pages
+    const groupOf = (p: ManualPage) => {
+      if (p.group) return p.group
+      if (!tasks) return ""
+      const f = featureOf(p)
+      return f ? f.group || f.title : ""
+    }
+    if (!inOrder.some(groupOf)) {
+      g.pages = inOrder
+      continue
+    }
+    const sub: NonNullable<ManualGroup["sub"]> = [{ label: "", pages: [] }]
+    for (const p of inOrder) {
+      const label = groupOf(p)
+      const s = sub.find((x) => x.label === label)
+      if (s) s.pages.push(p)
+      else sub.push({ label, pages: [p] })
+    }
+    g.sub = sub.filter((s) => s.pages.length)
+    g.pages = g.sub.flatMap((s) => s.pages)
   }
   return groups
+}
+
+/** The pages in the order the contents show them: next and before follow it. */
+export function readingOrder(groups: ManualGroup[]): ManualPage[] {
+  return groups.flatMap((g) => g.pages)
 }
 
 /** A heading of a page: its level (2 or 3), its words, its anchor. */
@@ -196,16 +297,23 @@ export function headingsOf(page: ManualPage): ManualHeading[] {
 interface Section {
   level: number
   heading: string
+  /** For a ### heading, the ## it sits under. */
+  parent: string
   text: string
 }
 
 function sectionsOf(page: ManualPage): Section[] {
-  const sections: Section[] = [{ level: 1, heading: "", text: "" }]
+  const sections: Section[] = [{ level: 1, heading: "", parent: "", text: "" }]
   let fence = false
+  let h2 = ""
   for (const line of page.body.split("\n")) {
     if (/^\s*(```|~~~)/.test(line)) fence = !fence
     const h = fence ? null : /^(#{2,3})\s+(.+?)\s*#*\s*$/.exec(line)
-    if (h) sections.push({ level: h[1]!.length, heading: plain(h[2]!), text: "" })
+    if (h) {
+      const heading = plain(h[2]!)
+      if (h[1]!.length === 2) h2 = heading
+      sections.push({ level: h[1]!.length, heading, parent: h[1]!.length === 3 ? h2 : "", text: "" })
+    }
     else sections[sections.length - 1]!.text += line + "\n"
   }
   return sections
@@ -227,6 +335,8 @@ export interface ManualHit {
   title: string
   /** The section's heading, or "" for the top of the page. */
   heading: string
+  /** For a ### section, the ## it sits under ("" otherwise): "Why" alone says nothing. */
+  parent: string
   anchor?: string
   /** A sentence or a row around the words, for reading in the list. */
   snippet: string
@@ -256,19 +366,21 @@ export function searchManual(pages: ManualPage[], query: string, limit = 20): Ma
   for (const page of pages) {
     for (const s of sectionsOf(page)) {
       const head = words(s.heading || page.title)
+      const under = words(s.parent)
       const title = words(page.title)
       const body = words(plain(s.text) + " " + (s.heading ? "" : page.summary))
       let score = 0
       let all = true
       for (const w of want) {
         const inHead = head.filter((x) => x.startsWith(w)).length
+        const inUnder = under.filter((x) => x.startsWith(w)).length
         const inTitle = title.filter((x) => x.startsWith(w)).length
         const inBody = body.filter((x) => x.startsWith(w)).length
-        if (!inHead && !inTitle && !inBody) {
+        if (!inHead && !inUnder && !inTitle && !inBody) {
           all = false
           break
         }
-        score += inHead * 10 + inTitle * 4 + Math.min(inBody, 5)
+        score += inHead * 10 + inUnder * 2 + inTitle * 4 + Math.min(inBody, 5)
       }
       if (!all) continue
       if (s.heading && s.heading.toLowerCase() === query.trim().toLowerCase()) score += 50
@@ -278,7 +390,9 @@ export function searchManual(pages: ManualPage[], query: string, limit = 20): Ma
           path: page.path,
           title: page.title,
           heading: s.heading,
-          anchor: s.heading ? anchorOf(s.heading) : undefined,
+          parent: s.parent,
+          // A ### heading's anchor is often one of many ("Fix"): its ## says where.
+          anchor: s.parent ? anchorOf(s.parent) : s.heading ? anchorOf(s.heading) : undefined,
           snippet: snippetOf(s.text, want) || (s.heading ? "" : page.summary),
         },
       })

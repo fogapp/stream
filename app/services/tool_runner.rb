@@ -26,6 +26,9 @@ module ToolRunner
   # forever. A hold that was never lifted kept both heavy threads from
   # 15:30 on 2026-10-21 until a deploy.
   MAX_HELD = T.let(6 * 3600, Integer)
+  # How often a streaming tool's bytes read are looked at, at most. Reading
+  # is progress too (Watch#sample_bytes): one small /proc read a poll.
+  BYTES_POLL = T.let(2.0, Float)
 
   # Whether the tool should stand still right now: someone's watching, and a
   # whole-file read on the heavy queue would starve their playback of the
@@ -119,9 +122,25 @@ module ToolRunner
     stream(argv, Watch.new(argv.fetch(0), timeout: stall_timeout, hold: hold, advancing: true)) { nil }
   end
 
+  # Bytes the process has read so far, where the system says (Linux's
+  # /proc/<pid>/io); nil where it doesn't, or once the process is gone.
+  sig { params(pid: Integer).returns(T.nilable(Integer)) }
+  def self.bytes_read(pid)
+    File.read("/proc/#{pid}/io")[/^rchar:\s*(\d+)/, 1]&.to_i
+  rescue SystemCallError, IOError
+    nil
+  end
+
   # One streaming run's clocks: how long the tool has made no progress (a
-  # line, or in advancing mode a greater out_time), not counting the time
-  # it spent held.
+  # line, in advancing mode a greater out_time, or more of its input read),
+  # not counting the time it spent held.
+  #
+  # Reading counts because the output can lag the input by minutes (ffmpeg's
+  # frame threads hold back a keyframe each before the first comes out), and
+  # a read still pulling bytes from a slow share isn't stuck. Whether it read
+  # anything is also what tells a share that stopped answering from a tool
+  # that stopped: fourteen 8-20 GB files on one share timed out twice each
+  # on 2026-12-10, while 119 others read fine, and nothing said which.
   class Watch
     extend T::Sig
 
@@ -138,7 +157,14 @@ module ToolRunner
       @hold_asked_at = T.let(nil, T.nilable(Float))
       @furthest = T.let(-1, Integer)
       @progress_at = T.let(working_now, Float)
+      @bytes = T.let(nil, T.nilable(Integer))
+      @bytes_asked_at = T.let(nil, T.nilable(Float))
     end
+
+    # Bytes the tool had read when last looked, or nil where that can't be
+    # known.
+    sig { returns(T.nilable(Integer)) }
+    attr_reader :bytes
 
     sig { returns(Integer) }
     attr_reader :timeout
@@ -187,9 +213,13 @@ module ToolRunner
 
         return
       end
+      sample_bytes
       return if working_now - @progress_at <= @timeout
 
-      raise Timeout, "#{@tool} #{@advancing ? 'stopped advancing' : 'went quiet'} for #{@timeout}s"
+      # Worded the same whatever was read before, so the failures group as
+      # one; how far it got is in the log.
+      Rails.logger.warn("[tool_runner] #{@tool} gave up after #{@bytes} bytes read") if @bytes
+      raise Timeout, "#{@tool} #{@advancing ? 'stopped advancing' : 'went quiet'}#{' and read nothing' if @bytes} for #{@timeout}s"
     end
 
     # A held tool can't exit: let it go before waiting for it to.
@@ -203,6 +233,25 @@ module ToolRunner
     end
 
     private
+
+    # More of the input read since the last look is progress, whatever the
+    # output says. Looked at no more often than BYTES_POLL (or a quarter of
+    # a short timeout), and not while held: a stopped tool reads nothing.
+    sig { void }
+    def sample_bytes
+      pid = @pid
+      return if pid.nil? || @held_since
+
+      asked = @bytes_asked_at
+      return if asked && now - asked < [ BYTES_POLL, @timeout / 4.0 ].min
+
+      @bytes_asked_at = now
+      read = ToolRunner.bytes_read(pid)
+      return if read.nil?
+
+      @progress_at = working_now if read > (@bytes || 0)
+      @bytes = read
+    end
 
     sig { params(since: Float).void }
     def lift(since)

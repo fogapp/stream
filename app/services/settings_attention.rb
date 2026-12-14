@@ -32,11 +32,14 @@ module SettingsAttention
   end
 
   # A server-wide job whose latest run failed. A later success clears it.
+  # Every job's latest status in one query, not one per job.
   sig { returns(T::Array[Item]) }
   def self.failed_jobs
+    latest = JobRun.where(job_key: ManagedJobs::ALL.map(&:key))
+      .order(:job_key, created_at: :desc)
+      .pluck(Arel.sql("DISTINCT ON (job_key) job_key"), :status).to_h
     ManagedJobs::ALL.filter_map do |definition|
-      latest = JobRun.where(job_key: definition.key).recent.first
-      next unless latest&.status_enum == JobRun::Status::Failed
+      next unless latest[definition.key] == JobRun::Status::Failed.serialize
 
       Item.new(section: "jobs", reason: "#{definition.label} failed")
     end

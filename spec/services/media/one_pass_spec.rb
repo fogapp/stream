@@ -60,6 +60,17 @@ RSpec.describe Media::OnePass do
     expect(runs.size).to eq(1)
   end
 
+  # A share that slows every read on it is one line on a chart.
+  it "tells Glass how fast the file's share gave the read" do
+    file = probed("h264_aac_ac3_subs.mkv")
+    allow(Glass).to receive(:histogram)
+
+    described_class.run(file)
+
+    expect(Glass).to have_received(:histogram)
+      .with("analysis.read_bytes_per_second", a_value > 0, tags: { root: file.library.roots.sole }).once
+  end
+
   # The decoder sees exactly the packets the scan would flag: the index is
   # the same, and the container's own, however it's found.
   it "indexes keyframes from the decode the way the packet scan reads them" do
@@ -138,6 +149,29 @@ RSpec.describe Media::OnePass do
     expect(file.analysis_runs.find_by(step: "trickplay").status).to eq("succeeded")
     expect(file.trickplay.sheet(0)).to be_file
     expect(described_class.parts_for(file).map(&:step)).to eq([ AnalysisRun::Step::Loudness ])
+  end
+
+  # A read that went through and made no sheet makes none the next time
+  # either: recorded, left out of the next read until it's asked for again,
+  # and not the job's to fail and read the whole file again for.
+  it "records thumbnails that came out empty as the output's failure, keeps the rest, and leaves it out of the next read" do
+    file = probed("h264_aac_ac3_subs.mkv")
+    empty = true
+    allow_any_instance_of(Media::TrickplayBuilder::Part).to receive(:finish).and_wrap_original do |original, *args|
+      FileUtils.rm_f(Trickplay.root.glob("**/sheet-*.webp")) if empty
+      original.call(*args)
+    end
+
+    expect(described_class.run(file)).to include(AnalysisRun::Step::Loudness, AnalysisRun::Step::Subtitles)
+
+    expect(file.reload.analysis_runs.find_by(step: "trickplay")).to have_attributes(status: "failed",
+      error: a_string_starting_with("Media::OnePass::OutputError: ffmpeg wrote no thumbnails"))
+    expect(described_class.parts_for(file).map(&:step)).not_to include(AnalysisRun::Step::Trickplay)
+
+    empty = false
+    Analysis::Rerun.call(file, AnalysisRun::Step::Trickplay)
+    expect(described_class.run(file.reload)).to eq([ AnalysisRun::Step::Trickplay ])
+    expect(file.reload.trickplay.sheet(0)).to be_file
   end
 
   # One output's failure fails the read, so it mustn't fail the next one

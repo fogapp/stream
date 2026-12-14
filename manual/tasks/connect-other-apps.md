@@ -27,6 +27,11 @@ redeploys it.
    - **Relay › Client**: a screen being played to starts at once, instead of
      within a couple of seconds.
 
+Hook can also be connected from Stream: its card in
+[Settings › Integrations](/settings?tab=integrations) has a **Connect**
+button when fog's operator is the one looking. It opens the same page in
+fog, asks you to confirm, and brings you back once Stream has redeployed.
+
 Other apps connect to Stream the same way, on their own Integrations tab:
 Stream offers **Library** (Hook tells Stream about files it delivered, starts
 scans, and reads the catalog) and **Viewing** (read-only: what's playing,

@@ -93,7 +93,8 @@ module Media
       def discard; end
     end
 
-    # ffmpeg laid the failure at one output's door: that part's, and the
+    # ffmpeg laid the failure at one output's door, or a part found its
+    # output empty after a read that went through: that part's, and the
     # next read leaves it out (parts_for) until it's asked for again.
     class OutputError < ToolRunner::Error; end
 
@@ -173,15 +174,18 @@ module Media
         end
         raise
       end
+      record_rate(file, watch.work_ms) if result
 
       version = ToolRunner.version("ffmpeg")
       failures = T.let([], T::Array[StandardError])
       done = parts.zip(runs).filter_map do |part, run|
         finish(part, T.must(run), result, keyframes, watch, version, failures)
       end
-      # A damaged file's keyframes are recorded as none to be had, and
-      # that's that; anything else is the job's to try again.
-      failure = failures.find { |error| !error.is_a?(Keyframes::PacketScan::Incomplete) }
+      # A damaged file's keyframes are recorded as none to be had, and a
+      # part whose output came out empty is left out of the next read
+      # (parts_for): that's that, on their AnalysisRuns; anything else is
+      # the job's to try again.
+      failure = failures.find { |error| !error.is_a?(Keyframes::PacketScan::Incomplete) && !error.is_a?(OutputError) }
       raise failure if failure
 
       done
@@ -202,6 +206,20 @@ module Media
       nil
     end
     private_class_method :finish
+
+    # How fast the file's share gave the whole read, held time left out: in
+    # Glass by library root, so a share that slows every analysis on it
+    # shows as one line on a chart rather than as timeouts in Needs
+    # attention. A floor on the share's speed, since the read's encoding
+    # is in the time too.
+    sig { params(file: MediaFile, work_ms: Integer).void }
+    def self.record_rate(file, work_ms)
+      return unless work_ms.positive? && file.size.positive?
+
+      Glass.histogram("analysis.read_bytes_per_second", file.size * 1000.0 / work_ms,
+        tags: { root: Playback::Pace.root_of(file) || "unknown" })
+    end
+    private_class_method :record_rate
 
     # The block, with no other read of this file under way; nil, without
     # running it, when one is. One read per file at a time is the job's

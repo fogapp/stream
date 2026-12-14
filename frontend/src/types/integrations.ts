@@ -104,3 +104,22 @@ export type MlbSettings =
 
 /** NBA League Pass (app/serializers/integration_setting_serializer.rb): on or off, with no account kept. */
 export type NbaSettings = { configured: false } | ({ configured: true } & Testable);
+
+/**
+ * Another app on this fog that Stream can be connected to
+ * (AppConnectionSerializer; fog's GET /app/v1/integrations). `role` is the
+ * other app's part: "provider" when Stream wants it, "consumer" when it
+ * wants Stream. `connect_url` is the page in fog that connects the two,
+ * there only when the admin looking could use it.
+ */
+export interface AppConnection {
+  app: string;
+  role: "provider" | "consumer";
+  installed: boolean;
+  state: "available" | "pending" | "connected";
+  incomplete: boolean;
+  consent: boolean;
+  restarts: boolean;
+  problem: string | null;
+  connect_url: string | null;
+}

@@ -263,13 +263,14 @@ RSpec.describe "Client API", type: :request do
       produces "application/json"
       description "The failed session ends with why; the answer is a new session a rung down " \
                   "(direct → remux → audio converted → video converted → in software), starting at `position`. Asked twice, it " \
-                  "answers with the same session. 409 when there's no rung left, saying what was tried."
+                  "answers with the same session. 409 when there's no rung left, saying what was tried. After `sound_output` it's the same rung, once, then 409."
       parameter name: :id, in: :path, type: :string
       parameter name: :body, in: :body, schema: {
         type: :object, required: %w[failure_class],
         properties: {
           failure_class: { type: :string, enum: PlaybackSession::FailureClass.values.map(&:serialize),
-                           description: "decode: couldn't decode it; unsupported: wouldn't open it; stalled; network; server: a 424" },
+                           description: "decode: couldn't decode it; unsupported: wouldn't open it; stalled; network; server: a 424; " \
+                                        "sound_output: the device couldn't play sound" },
           cause: { type: :string, description: "The player's own words, for the Playback page" }, position: { type: :number }
         }
       }

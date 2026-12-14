@@ -53,6 +53,7 @@ RSpec.describe "Tenancy", type: :request do
     DELETE /api/v1/trakt_setting
     DELETE /api/v1/transcode_nodes/:id
     DELETE /api/v1/whisper_setting
+    GET /api/v1/app_connections
     GET /api/v1/arr_webhook
     GET /api/v1/artwork_choices
     GET /api/v1/background_jobs

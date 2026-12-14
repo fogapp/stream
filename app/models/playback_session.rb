@@ -94,9 +94,25 @@ class PlaybackSession < ApplicationRecord
       Network = new("network")
       # The transcoder gave up making it (transcode_error).
       Server = new("server")
+      # The device couldn't play sound at all: headphones gone, an audio
+      # driver stuck. Nothing about the file, so nothing to convert.
+      SoundOutput = new("sound_output")
     end
 
     extend T::Sig
+
+    # Chrome's word for it, which reaches the page as the same MediaError 3
+    # as a decoder's. (\b: AUDIO_RENDERER_ERROR_SPLICE_FAILED is the stream's.)
+    SOUND_OUTPUT = T.let(/AUDIO_RENDERER_ERROR\b/, Regexp)
+
+    # The class a player reported, told apart by its own words where an
+    # older page calls a sound output that failed a decode.
+    sig { params(value: String, cause: T.nilable(String)).returns(FailureClass) }
+    def self.reported(value, cause)
+      return SoundOutput if cause&.match?(SOUND_OUTPUT)
+
+      try_deserialize(value) || Unsupported
+    end
 
     # A failure that isn't about this rung on this client but about the
     # evening: worth climbing back from (R2, "Upgrading back"), and never

@@ -397,6 +397,7 @@ components:
               - stalled
               - network
               - server
+              - sound_output
             upgradable:
               type: boolean
         live_stream:
@@ -1076,7 +1077,8 @@ paths:
       description: The failed session ends with why; the answer is a new session a
         rung down (direct → remux → audio converted → video converted → in software),
         starting at `position`. Asked twice, it answers with the same session. 409
-        when there's no rung left, saying what was tried.
+        when there's no rung left, saying what was tried. After `sound_output` it's
+        the same rung, once, then 409.
       parameters:
       - name: id
         in: path
@@ -1106,8 +1108,10 @@ paths:
                   - stalled
                   - network
                   - server
+                  - sound_output
                   description: 'decode: couldn''t decode it; unsupported: wouldn''t
-                    open it; stalled; network; server: a 424'
+                    open it; stalled; network; server: a 424; sound_output: the device
+                    couldn''t play sound'
                 cause:
                   type: string
                   description: The player's own words, for the Playback page

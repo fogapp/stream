@@ -342,8 +342,9 @@ export const Player = memo(function Player({
     [note, flushEvents, onFallbackRef, onFailedRef],
   );
   const stall = useStallWatch(note, fallBack);
-  // A carried-on play says so for a moment, then gets out of the way.
-  const [switched, setSwitched] = useState(session.fallback !== null);
+  // A carried-on play says so for a moment, then gets out of the way. One
+  // whose device couldn't play sound carries on the same way: nothing switched.
+  const [switched, setSwitched] = useState(session.fallback !== null && session.fallback.failure_class !== "sound_output");
   useEffect(() => {
     if (!switched) return;
     const timer = window.setTimeout(() => setSwitched(false), 3_000);

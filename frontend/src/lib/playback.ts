@@ -38,4 +38,5 @@ export const FAILURE_CLASS_LABELS: Record<FailureClass, string> = {
   stalled: "Stalled",
   network: "Network",
   server: "Transcoder gave up",
+  sound_output: "No sound output",
 };

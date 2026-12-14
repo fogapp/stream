@@ -16,6 +16,13 @@ export interface PlayFailure {
 /** MediaError's codes (the constants aren't everywhere a test runs). */
 const MEDIA_ERR = { aborted: 1, network: 2, decode: 3 } as const;
 
+/**
+ * Chrome's word for a device that can't play sound (headphones gone, an audio
+ * driver stuck), which it reports as the same MediaError 3 as a decoder's.
+ * (\b: AUDIO_RENDERER_ERROR_SPLICE_FAILED is the stream's.)
+ */
+const SOUND_OUTPUT = /AUDIO_RENDERER_ERROR\b/;
+
 /** The element's own error: null for one the viewer caused (an abort). */
 export function mediaErrorFailure(error: MediaError | null): PlayFailure | null {
   if (!error || error.code === MEDIA_ERR.aborted) return null;
@@ -24,7 +31,7 @@ export function mediaErrorFailure(error: MediaError | null): PlayFailure | null 
     case MEDIA_ERR.network:
       return { failureClass: "network", cause };
     case MEDIA_ERR.decode:
-      return { failureClass: "decode", cause };
+      return { failureClass: SOUND_OUTPUT.test(cause) ? "sound_output" : "decode", cause };
     default:
       return { failureClass: "unsupported", cause };
   }
@@ -35,6 +42,7 @@ const UNSUPPORTED_DETAILS = new Set(["bufferAddCodecError", "manifestIncompatibl
 
 /** A media error hls.js couldn't recover from. */
 export function hlsMediaFailure(details: string, cause: string | undefined): PlayFailure {
+  if (cause && SOUND_OUTPUT.test(cause)) return { failureClass: "sound_output", cause: `${details}: ${cause}`.slice(0, 300) };
   return { failureClass: UNSUPPORTED_DETAILS.has(details) ? "unsupported" : "decode", cause: (cause ? `${details}: ${cause}` : details).slice(0, 300) };
 }
 
@@ -45,6 +53,7 @@ const FAILURE_MESSAGES: Record<FailureClass, string> = {
   stalled: "The stream stopped arriving.",
   network: "The connection to the server was lost.",
   server: "The server couldn't keep the stream going.",
+  sound_output: "This device couldn't play any sound, so the video stopped. Check its sound output, then play it again.",
 };
 
 export function failureMessage(failure: PlayFailure): string {

@@ -28,12 +28,14 @@ const position = (element: HTMLVideoElement) => element.currentTime;
 
 // What these forced failures teach is
 // forgotten after: the playback suite expects each file's cheapest way.
-test.afterAll(() => {
+function forgetLessons() {
   execFileSync("bin/rails", ["runner", 'Playability.unscoped.joins(:household).where(households: { name: "E2E Harness" }).delete_all'], {
     cwd: "..",
     env: { ...process.env, DATABASE_PORT: process.env.DATABASE_PORT ?? "5437" },
   });
-});
+}
+
+test.afterAll(forgetLessons);
 
 test.beforeEach(({ browserName }, info) => {
   test.skip(info.project.name !== "chrome" || browserName !== "chromium", "Chrome's own requests are the ones a test can answer");
@@ -148,4 +150,47 @@ test("a play the server won't start says why and goes back where it was pressed"
 
   await expect(page.locator("[data-sonner-toast]").filter({ hasText: "There's no readable file for this yet" })).toBeVisible();
   await expect(page).toHaveURL(new RegExp(`/movie/${mp4.id}$`));
+});
+
+test("a device that can't play sound is tried once more the same way, then said, and nothing is learned", async ({ page, session }) => {
+  test.setTimeout(120_000);
+  const mp4 = await movie(page.request, session.token, "Case H264 AAC MP4");
+  // The tests before taught this file's ways: start from none.
+  forgetLessons();
+  // Chrome's own error for it, on every source the player is given.
+  await page.addInitScript(() => {
+    const said = { code: 3, message: "PipelineStatus::AUDIO_RENDERER_ERROR: audio render error" };
+    document.addEventListener(
+      "loadeddata",
+      (event) => {
+        const element = event.target as HTMLVideoElement;
+        Object.defineProperty(element, "error", { configurable: true, get: () => said });
+        element.dispatchEvent(new Event("error"));
+      },
+      true,
+    );
+  });
+
+  const answers: { status: number; failureClass: string; method?: string }[] = [];
+  page.on("response", async (response) => {
+    if (!/\/playback_sessions\/[^/]+\/fallback$/.test(response.url())) return;
+    const sent = JSON.parse(response.request().postData() ?? "{}") as { failure_class: string };
+    const body = (await response.json()) as { method?: string };
+    answers.push({ status: response.status(), failureClass: sent.failure_class, method: body.method });
+  });
+  const created = sessionCreated(page);
+  await page.goto(`/watch/movie/${mp4.id}`);
+  expect((await (await created).json()).method).toBe("direct");
+
+  await expect(page.getByText(/couldn't play any sound, so the video stopped\. Check this device's sound output/)).toBeVisible({ timeout: 30_000 });
+  expect(answers).toEqual([
+    { status: 201, failureClass: "sound_output", method: "direct" },
+    { status: 409, failureClass: "sound_output", method: undefined },
+  ]);
+  await expect(page.getByText("Switched to a steadier stream")).toHaveCount(0);
+
+  // Nothing learned: the next press still plays it as-is.
+  const again = sessionCreated(page);
+  await page.goto(`/watch/movie/${mp4.id}`);
+  expect((await (await again).json()).method).toBe("direct");
 });

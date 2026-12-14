@@ -105,9 +105,10 @@ module Api
         # The session a fallback already made, answered again.
         return render(json: session_json(existing, existing.position_seconds), status: :ok) if existing
 
-        failure = PlaybackSession::FailureClass.try_deserialize(params[:failure_class].to_s) || PlaybackSession::FailureClass::Unsupported
+        cause = params[:cause].to_s.first(300).presence
+        failure = PlaybackSession::FailureClass.reported(params[:failure_class].to_s, cause)
         position = params[:position].presence&.to_f || failed.position_seconds
-        Playback::Fallback.record!(failed, failure, position: position, reported: params[:cause].to_s.first(300).presence)
+        Playback::Fallback.record!(failed, failure, position: position, reported: cause)
 
         chain = failed.chain
         lower = chain.count(&:failure_class) <= Playback::Fallback::LIMIT ? Playback::Fallback.descend(failed, file, failure) : nil

@@ -107,6 +107,8 @@ Rails.application.routes.draw do
       resource :settings_attention, only: :show, controller: "settings_attention", path: "settings/attention"
       resource :catalog_version, only: :show, controller: "catalog_version"
       resource :search, only: :show, controller: "search"
+      # The other fog apps Stream can be connected to (Settings › Integrations).
+      resources :app_connections, only: :index
       # Asking Hook from the palette (PROPOSAL §7.9).
       resource :hook, only: :show, controller: "hook_requests" do
         get :search

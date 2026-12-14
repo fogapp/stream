@@ -139,7 +139,7 @@ RSpec.describe "Trickplay and chapters" do
       stub_const("Media::OnePass::QUIET_TIMEOUT", 2)
       feed(chunks: 10, pause: 0.3, stop_after: 5)
 
-      expect { Media::OnePass.run(share_file) }.to raise_error(ToolRunner::Timeout, /went quiet for 2s/)
+      expect { Media::OnePass.run(share_file) }.to raise_error(ToolRunner::Timeout, /went quiet (and read nothing )?for 2s/)
       expect(Trickplay.find_or_initialize_by(media_file: share_file).directory.glob("*/*")).to be_empty
       expect(share_file.analysis_runs.where(status: "failed").map(&:step)).to include("trickplay", "subtitles")
     end

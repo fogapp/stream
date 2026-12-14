@@ -4,6 +4,7 @@ import { refreshEvery as baseballRefreshEvery } from "@/lib/baseball";
 import { keys } from "@/lib/queryKeys";
 import type {
   About,
+  AppConnection,
   BaseballAvailability,
   BaseballDay,
   BasketballAvailability,
@@ -57,6 +58,14 @@ export const basketballQuery = () =>
     queryKey: keys.basketball.availability(),
     queryFn: ({ signal }) => api.get<BasketballAvailability>("/basketball", { signal }),
     staleTime: REFERENCE_STALE_MS,
+  });
+
+/** The other fog apps Stream can be connected to; empty outside fog. An admin's. */
+export const appConnectionsQuery = () =>
+  queryOptions({
+    queryKey: keys.appConnections.all,
+    queryFn: ({ signal }) => api.get<AppConnection[]>("/app_connections", { signal }),
+    staleTime: 60_000,
   });
 
 /** Whether Hook is connected: fog sets that, and redeploys. */

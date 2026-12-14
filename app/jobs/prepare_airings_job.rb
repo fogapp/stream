@@ -20,6 +20,8 @@ class PrepareAiringsJob < ApplicationJob
     ids = MediaFile.unscoped.playable.where(keyframes: nil)
       .where(id: Airing.unscoped.where(ends_at: now..).where(starts_at: ..(now + AHEAD)).select(:media_file_id))
       .pluck(:id)
-    ActiveJob.perform_all_later(ids.map { |id| IndexKeyframesJob.new(id) })
+    # Ahead of the heavy queue's backlog, which can be days: a scan in the
+    # file's own place would start long after it aired.
+    ActiveJob.perform_all_later(ids.map { |id| IndexKeyframesJob.new(id).set(priority: Media::AnalysisPriority::URGENT) })
   end
 end

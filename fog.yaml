@@ -44,9 +44,10 @@ gettingStarted: |
   3. Settings › Integrations: add a TMDB key for metadata; optionally connect
      Sonarr/Radarr webhooks, Immich, and Plex for migration. Hook needs no
      pasted token: it connects to Stream on its own Integrations tab in fog.
-  4. To ask Hook for films and shows from search, connect Hook's **Library**
-     offer on Stream's Integrations tab in fog: the telescope appears beside
-     the search field once Stream redeploys.
+  4. To ask Hook for films and shows from search, press Connect on Hook's
+     card in Settings › Integrations (or connect Hook's **Library** offer on
+     Stream's Integrations tab in fog): the telescope appears beside the
+     search field once Stream redeploys.
 
   ## Notes
 

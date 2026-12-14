@@ -26,6 +26,10 @@ When a file fails to play one way on a kind of device, Stream tries the next
 way at once, and skips the way that failed on that kind of device next time.
 The [Playback](/playback) page lists what it has learned.
 
+A device that can't play sound (headphones unplugged, a stuck audio driver)
+isn't the file's fault. Stream tries once more the same way, then says to
+check the device's sound output, and remembers nothing.
+
 ## Where converting happens
 
 Repackaging always happens on this server. Converting can also run on other

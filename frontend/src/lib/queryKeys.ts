@@ -102,6 +102,9 @@ export const keys = {
     all: ["search"] as const,
     results: (q: string) => [...keys.search.all, "results", q] as const,
   },
+  appConnections: {
+    all: ["appConnections"] as const,
+  },
   hook: {
     all: ["hook"] as const,
     availability: () => [...keys.hook.all, "availability"] as const,

@@ -11,6 +11,8 @@ module Playback
   # a second failure goes on from the first; the decision then picks the
   # cheapest rung that's left. A picture the browser couldn't decode goes
   # straight to converting it — repackaging the same picture won't help.
+  # A device that couldn't play sound is no rung's fault: the same one is
+  # tried once more, then the viewer is told to look at the device.
   module Fallback
     extend T::Sig
 
@@ -64,7 +66,7 @@ module Playback
       cause = own || reported || failed.transcode_error
       failed.update!(failure_class: failure.serialize, failure_cause: cause, failed_at: Time.current, position_seconds: position)
       failed.end!
-      Learned.failed!(failed) unless passing?(failed, failure)
+      Learned.failed!(failed) unless passing?(failed, failure) || failure == PlaybackSession::FailureClass::SoundOutput
       PlaybackEvent.create!(playback_session: failed, kind: PlaybackEvent::Kind::Error.serialize, position_seconds: position,
         detail: { "message" => "fell back (#{failure.serialize})", "cause" => cause }.compact, created_at: Time.current)
       Glass.increment("playback.fallbacks", tags: { method: failed.method, failure: failure.serialize })
@@ -123,6 +125,10 @@ module Playback
       params(failed: PlaybackSession, file: MediaFile, failure: PlaybackSession::FailureClass).returns(T.nilable(Plan::Placed))
     end
     def self.descend(failed, file, failure)
+      if failure == PlaybackSession::FailureClass::SoundOutput
+        return failed.fallback_from&.failure_class_enum == failure ? nil : place_and_fit(failed, file, failed.constraints)
+      end
+
       stored = failed.stored_decision
       upgraded_from = stored.upgraded_from
       return place_and_fit(failed, file, upgraded_from) if upgraded_from
@@ -188,9 +194,26 @@ module Playback
     # What happened on each rung tried, for the message when none is left.
     sig { params(chain: T::Array[PlaybackSession], device: String).returns(String) }
     def self.given_up(chain, device)
-      tried = chain.select(&:failure_class).map { |session| "#{session.method_enum.label.downcase}: #{describe(session)}" }
+      if chain.last&.failure_class_enum == PlaybackSession::FailureClass::SoundOutput
+        return "#{device} couldn't play any sound, so the video stopped. Check this device's sound output, then play it again."
+      end
+
+      tried = chain.select(&:failure_class).map { |session| "#{way(session)}: #{describe(session)}" }
       "This couldn't be played on #{device}. Tried #{tried.join('; ')}."
     end
+
+    # The way a session played, with two conversions of the picture told
+    # apart: by whether the sound was converted too, and on what.
+    sig { params(session: PlaybackSession).returns(String) }
+    def self.way(session)
+      label = session.method_enum.label.downcase
+      return label unless session.method_enum == PlaybackSession::Method::VideoTranscode
+
+      audio = session.stored_decision.audio
+      label += " and the sound" if audio && audio["copy"] == false
+      hardware?(session) ? "#{label} with hardware" : label
+    end
+    private_class_method :way
 
     sig { params(session: PlaybackSession).returns(String) }
     def self.describe(session)
@@ -215,7 +238,8 @@ module Playback
       PlaybackSession::FailureClass::Unsupported => "the browser wouldn't open it",
       PlaybackSession::FailureClass::Stalled => "it stopped getting anywhere",
       PlaybackSession::FailureClass::Network => "the network gave up",
-      PlaybackSession::FailureClass::Server => "the transcoder gave up"
+      PlaybackSession::FailureClass::Server => "the transcoder gave up",
+      PlaybackSession::FailureClass::SoundOutput => "the device couldn't play sound"
     }.freeze, T::Hash[PlaybackSession::FailureClass, String])
   end
 end
