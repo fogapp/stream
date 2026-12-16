@@ -6,6 +6,16 @@
 # Every entry carries a description written for a human reading this at 2am.
 
 production: &production
+  relocate_derived_files:
+    class: RelocateDerivedFilesJob
+    queue: default
+    # Trailers, trickplay sheets and backup staging moved from storage to
+    # cache (both can be made again; fog backs storage up). Carries over
+    # what an older release left in storage, a time budget at a time; finds
+    # nothing once that's done.
+    schedule: every hour at minute 41
+    description: "Move trailers and seek-bar thumbnails an older release kept in storage over to the cache."
+
   scan_all_libraries:
     class: ScanAllLibrariesJob
     queue: default

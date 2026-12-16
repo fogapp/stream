@@ -81,27 +81,33 @@ spec:
   volumes:
     # Artwork, trickplay sprites, extracted subtitles — in fog's backups.
     - name: storage
+      class: state
       mount: /rails/storage
       owner: "1000:1000"
     # Live HLS segments and scratch. Regenerable; excluded from backups.
     - name: cache
+      class: cache
       mount: /cache
       owner: "1000:1000"
     # fog's Content tree. Stream never writes here —
     # except the youtube folder below.
     - name: movies
+      class: library
       mount: /media/movies
       files: Content/Movies
     - name: tv
+      class: library
       mount: /media/tv
       files: Content/TV
     - name: videos
+      class: library
       mount: /media/videos
       files: Content/Videos
     # Where Stream downloads the YouTube channels it follows (chosen in
     # Settings › YouTube, as a root of a Channels library): the one media
     # folder it writes, a folder per channel.
     - name: youtube
+      class: library
       mount: /media/youtube
       files: Content/YouTube
   # Hook delivers into the libraries and tells Stream about each file: fog

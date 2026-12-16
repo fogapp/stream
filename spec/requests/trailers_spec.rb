@@ -29,10 +29,11 @@ RSpec.describe "Trailers", type: :request do
 
   before do
     @storage = Dir.mktmpdir("stream-storage")
-    stub_const("ENV", ENV.to_h.merge("STREAM_STORAGE_DIR" => @storage))
+    @cache = Dir.mktmpdir("stream-cache")
+    stub_const("ENV", ENV.to_h.merge("STREAM_STORAGE_DIR" => @storage, "STREAM_CACHE_DIR" => @cache))
   end
 
-  after { FileUtils.rm_rf(@storage) }
+  after { FileUtils.rm_rf([ @storage, @cache ]) }
 
   def fetch_succeeds
     allow(Youtube::YtDlp).to receive(:download) do |url, args|

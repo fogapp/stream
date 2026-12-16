@@ -4,11 +4,13 @@
 module FogBackup
   # Path conventions for the fog-backup/2 contract (fog:docs/backup-contract.md).
   #
-  # Everything lives under storage/fog — on a fog deploy that's the managed
-  # storage volume, so staged artifacts and the arming marker survive container
-  # replacement, which is exactly what restore-on-boot depends on. The producer
-  # excludes this subtree from the artifact so a backup never contains staged
-  # backups.
+  # Everything lives under cache/fog — on a fog deploy that's the cache volume
+  # (STREAM_CACHE_DIR), so staged artifacts and the arming marker survive
+  # container replacement, which is exactly what restore-on-boot depends on.
+  # Not under storage: fog backs storage up file by file every night, and a
+  # staged artifact there was a whole backup copied, uploaded and replaced
+  # again each night. (The producer still leaves storage/fog out of the
+  # artifact, for what older releases staged there.)
   module Staging
     extend T::Sig
 
@@ -17,7 +19,12 @@ module FogBackup
     STALE_AFTER = T.let(24.hours, ActiveSupport::Duration)
 
     sig { returns(Pathname) }
-    def self.root = StreamPaths.storage.join("fog")
+    def self.root = StreamPaths.cache.join("fog")
+
+    # Where staging was before it moved to `cache`: nothing staged there is
+    # read any more, and RelocateDerivedFilesJob clears it out.
+    sig { returns(Pathname) }
+    def self.legacy_root = StreamPaths.storage.join("fog")
 
     # ---- producer side ----
 

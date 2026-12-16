@@ -28,13 +28,25 @@ class Trailer < ApplicationRecord
 
   after_destroy_commit :remove_file
 
+  # In `cache`: a trailer can always be fetched again.
   sig { returns(Pathname) }
   def self.root
+    StreamPaths.cache.join("trailers")
+  end
+
+  # Where trailers were kept before they moved to `cache`; what is still
+  # there is read from there until RelocateDerivedFilesJob carries it over.
+  sig { returns(Pathname) }
+  def self.legacy_root
     StreamPaths.storage.join("trailers")
   end
 
   sig { returns(Pathname) }
-  def path = self.class.root.join("#{id}.mp4")
+  def path
+    current = self.class.root.join("#{id}.mp4")
+    legacy = self.class.legacy_root.join("#{id}.mp4")
+    !current.file? && legacy.file? ? legacy : current
+  end
 
   sig { returns(T::Boolean) }
   def ready? = state_enum == State::Ready && path.file?
@@ -43,6 +55,6 @@ class Trailer < ApplicationRecord
 
   sig { void }
   def remove_file
-    FileUtils.rm_f(path)
+    FileUtils.rm_f([ self.class.root.join("#{id}.mp4"), self.class.legacy_root.join("#{id}.mp4") ])
   end
 end

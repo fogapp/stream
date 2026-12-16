@@ -10,13 +10,27 @@ class Trickplay < ApplicationRecord
 
   after_destroy_commit :remove_files
 
+  # In `cache`: sheets can always be rendered again from the file.
   sig { returns(Pathname) }
   def self.root
+    StreamPaths.cache.join("trickplay")
+  end
+
+  # Where sheets were kept before they moved to `cache`; a file's are read
+  # from there until RelocateDerivedFilesJob carries them over.
+  sig { returns(Pathname) }
+  def self.legacy_root
     StreamPaths.storage.join("trickplay")
   end
 
+  # The file's folder: its sheets where they are now, and where new ones are
+  # rendered once they are not in the old place.
   sig { returns(Pathname) }
-  def directory = self.class.root.join(media_file_id.to_s)
+  def directory
+    current = self.class.root.join(media_file_id.to_s)
+    legacy = self.class.legacy_root.join(media_file_id.to_s)
+    !current.exist? && legacy.directory? ? legacy : current
+  end
 
   sig { params(index: Integer).returns(Pathname) }
   def sheet(index) = directory.join(version.to_s, "sheet-#{index}.webp")
@@ -38,6 +52,6 @@ class Trickplay < ApplicationRecord
 
   sig { void }
   def remove_files
-    FileUtils.rm_rf(directory)
+    FileUtils.rm_rf([ self.class.root.join(media_file_id.to_s), self.class.legacy_root.join(media_file_id.to_s) ])
   end
 end

@@ -22,9 +22,11 @@ out; Grid is channels scheduled from the library (PROPOSAL §7.7).
 ## Media invariants (the expensive lessons, in advance)
 
 1. **Never write into a library root.** Media folders are fog `Content`
-   (a NAS share). Artwork, trickplay, extracted subtitles and NFO edits
-   live in `storage`; transcode segments and optimized versions in `cache`
-   (they can always be made again). The one exception is
+   (a NAS share). Artwork, extracted subtitles and NFO edits live in
+   `storage`, which fog backs up; transcode segments, optimized versions,
+   trailers, trickplay sheets and backup staging in `cache` (they can always
+   be made again, and anything in `storage` that changes nightly is copied
+   and billed offsite every night). The one exception is
    YouTube (PROPOSAL §5.4): yt-dlp downloads into the single folder chosen
    in Settings › YouTube, and keep-last retention deletes only rows in
    `youtube_downloads` — files Stream fetched itself, inside that folder.

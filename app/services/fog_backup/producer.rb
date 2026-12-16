@@ -27,7 +27,10 @@ module FogBackup
     # Folders under storage/ the artifact leaves out: fog's own staging (an
     # artifact must never contain staged artifacts), what Stream can fetch
     # again — trailer videos (one per title) and the updated yt-dlp — and
-    # seek-bar thumbnails, which it can render again from the file.
+    # seek-bar thumbnails, which it can render again from the file. Staging,
+    # trailers and thumbnails now live in cache/; these names still keep out
+    # whatever an older release left in storage/ until Media::Relocation has
+    # carried it over.
     EXCLUDED = T.let(%w[fog trailers tools trickplay].freeze, T::Array[String])
 
     # And within subtitles/, the copies of what's inside the media file:
