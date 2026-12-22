@@ -79,8 +79,9 @@ production: &production
   watch_creators:
     class: WatchCreatorsJob
     queue: default
-    # A feed per channel each hour; a search once a day per creator.
-    schedule: every hour at minute 41
+    # A few minutes' worth of whatever is most overdue (Creators::Rounds).
+    # Nothing at all while they aren't automatic and nobody's asked.
+    schedule: every 5 minutes
     description: "Look for new videos of each creator, on the channels they're known from and across YouTube."
 
   identify_youtube_videos:

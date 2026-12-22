@@ -6,19 +6,26 @@ module Creators
   # then a search under each name, then the channels those videos are on —
   # whose feeds say whether they're about the creator — then the back
   # catalogue of the ones that are. Each step is written down as it goes,
-  # so the page fills in while it works. `check` is the hourly look at the
-  # channels already known, which costs a small request each.
+  # so the page fills in while it works — and so one that has to stop
+  # (Pace::Wait) goes on from there when it's called again. `check` is the
+  # look at the channels already known, which costs a small request each.
   class Discovery
     extend T::Sig
 
-    # Between requests, so a house full of creators never looks like a
-    # flood. Searches are the ones YouTube minds.
-    PAUSE = 2
-    FEED_PAUSE = 0.3
+    # How often a channel is looked at: twice for every video it usually
+    # posts, within these. One that's fetched from isn't left for days.
+    CHECKS = T.let((1.hour..3.days), T::Range[ActiveSupport::Duration])
+    FETCHED_FROM = T.let(12.hours, ActiveSupport::Duration)
+    ASLEEP = T.let(90.days, ActiveSupport::Duration)
+    ASLEEP_CHECK = T.let(7.days, ActiveSupport::Duration)
+    AFTER_TROUBLE = T.let(6.hours, ActiveSupport::Duration)
+    # Hours between searches of all of YouTube: each that finds nothing new
+    # doubles it.
+    SEARCHES = T.let((24..168), T::Range[Integer])
     # New channels opened in one run; the rest wait for the next.
     MOST_FEEDS = 80
     MOST_LISTINGS = 15
-    # And in an hourly check, until they've all been read.
+    # And in a check, until they've all been read.
     CATCH_UP = 5
     # How much of a channel's back catalogue to list the first time.
     DEPTH = 200
@@ -40,6 +47,7 @@ module Creators
     sig { void }
     def call
       first = @creator.discovered_at.nil?
+      @creator.update!(scan_started_at: Time.current, scan_done: [], discover_error: nil) if @creator.scan_started_at.nil?
       own_channels
       learn_topics
       search(first)
@@ -51,21 +59,25 @@ module Creators
       ModelJudge.new(@creator).call
       judge
       finish
+    rescue Pace::Wait
+      judge
+      @creator.update!(discover_error: said) if said
+      raise
     end
 
     # Only what's new on the channels about them.
     sig { void }
     def check
-      watched = @creator.channels.select(&:watched?)
-      watched.each do |channel|
-        fresh = read_feed(channel) or next
-        list(channel, RECENT) if fresh
-        sleep(FEED_PAUSE)
-      end
+      due = @creator.channels.select { |channel| channel.watched? && (channel.check_next_at.nil? || T.must(channel.check_next_at).past?) }
+      due.sort_by { |channel| channel.check_next_at.to_f }.each { |channel| list_new(channel) if read_feed(channel) }
       judge
       list_channels(CATCH_UP)
       judge
       judge if ModelJudge.new(@creator).call.positive?
+      @creator.update!(check_next_at: next_check)
+    rescue Pace::Wait
+      judge
+      raise
     end
 
     private
@@ -100,8 +112,8 @@ module Creators
       @creator.facts.reload.select { |fact| fact.kind_enum == CreatorFact::Kind::Channel && !fact.hidden }.each do |fact|
         channel = @shelf.channel(fact.key, fact.value, handle: fact.data["handle"], avatar_url: fact.data["avatar_url"], description: fact.data["description"])
         channel.update!(role: Role::Official.serialize)
-        read_feed(channel)
-        list(channel, channel.listed_at ? RECENT : DEPTH)
+        read_feed(channel) unless this_scan?(channel.checked_at)
+        list(channel, channel.listed_at ? RECENT : DEPTH) unless this_scan?(channel.listed_at)
       end
     end
 
@@ -121,17 +133,24 @@ module Creators
     def search(first)
       @subject.queries.each do |query|
         attempt("Searching for #{query}") do
-          Youtube::Search.channels(query).each { |found| found_channel(found) }
-          pause
-          keep_videos(Youtube::Search.videos(query, newest: true))
-          pause
-          if first
-            keep_videos(Youtube::Search.videos(query))
-            pause
-          end
+          once("channels:#{query}") { Youtube::Search.channels(query).each { |found| found_channel(found) } }
+          once("newest:#{query}") { keep_videos(Youtube::Search.videos(query, newest: true)) }
+          once("best:#{query}") { keep_videos(Youtube::Search.videos(query)) } if first
         end
       end
     end
+
+    # A search this scan has made already isn't made again when it goes on.
+    sig { params(what: String, block: T.proc.void).void }
+    def once(what, &block)
+      return if @creator.scan_done.include?(what)
+
+      block.call
+      @creator.update!(scan_done: @creator.scan_done + [ what ])
+    end
+
+    sig { params(time: T.nilable(ActiveSupport::TimeWithZone)).returns(T::Boolean) }
+    def this_scan?(time) = !time.nil? && time >= T.must(@creator.scan_started_at)
 
     sig { params(found: Youtube::Search::FoundChannel).void }
     def found_channel(found)
@@ -179,10 +198,7 @@ module Creators
     def profile_channels
       waiting = @shelf.channels.reject { |channel| channel.rule_enum == CreatorChannel::Rule::Ignore }
         .select { |channel| channel.checked_at.nil? || (channel.role_enum == Role::Unrelated && T.must(channel.checked_at) < AGAIN.ago) }
-      waiting.first(MOST_FEEDS).each do |channel|
-        read_feed(channel)
-        sleep(FEED_PAUSE)
-      end
+      waiting.first(MOST_FEEDS).each { |channel| read_feed(channel) }
     end
 
     # Whether the feed had anything not seen before.
@@ -194,7 +210,7 @@ module Creators
       channel.title = listing.title if channel.title == channel.youtube_id
       # A quiet month empties a feed; what it said before still holds.
       channel.assign_attributes(uploads: profile.uploads, linked: profile.linked, named: profile.named) if profile.uploads.positive?
-      channel.update!(hosted: profile.hosted, checked_at: Time.current, check_error: nil)
+      channel.update!(hosted: profile.hosted, checked_at: Time.current, check_error: nil, check_next_at: wait_for(channel, entries.filter_map(&:published_at)))
       had = @creator.videos.where(youtube_id: entries.map(&:youtube_id)).count
       @shelf.put(channel, entries.map do |entry|
         Shelf::Seen.new(youtube_id: entry.youtube_id, title: entry.title, description: entry.description, views: entry.views, published_at: entry.published_at,
@@ -202,9 +218,37 @@ module Creators
       end)
       had < entries.size
     rescue UpstreamHttpClient::Error => e
-      channel.update!(checked_at: Time.current, check_error: e.message.truncate(200))
+      channel.update!(checked_at: Time.current, check_error: e.message.truncate(200), check_next_at: AFTER_TROUBLE.from_now)
       note(channel.title, "couldn't be checked") unless GONE.match?(e.message)
       false
+    end
+
+    # When to look again, going by how often it posts. A little either way,
+    # so they don't all come due together.
+    sig { params(channel: CreatorChannel, posted: T::Array[Time]).returns(ActiveSupport::TimeWithZone) }
+    def wait_for(channel, posted)
+      lately = posted.max(5)
+      seconds =
+        if lately.empty? || T.must(lately.first) < ASLEEP.ago then ASLEEP_CHECK.to_f
+        else ((Time.current - T.must(lately.last)) / lately.size / 2).clamp(CHECKS.min.to_f, CHECKS.max.to_f)
+        end
+      seconds = [ seconds, FETCHED_FROM.to_f ].min if channel.rule_enum == CreatorChannel::Rule::Get
+      (seconds * rand(0.85..1.15)).seconds.from_now
+    end
+
+    sig { returns(ActiveSupport::TimeWithZone) }
+    def next_check
+      @creator.channels.reload.select(&:watched?).filter_map(&:check_next_at).min || CHECKS.max.from_now
+    end
+
+    # The lengths of what its feed had that's new. One that has to wait is
+    # put with the ones not listed yet: the feed won't call them new again.
+    sig { params(channel: CreatorChannel).void }
+    def list_new(channel)
+      list(channel, RECENT)
+    rescue Pace::Wait
+      channel.update!(listed_at: nil)
+      raise
     end
 
     # The back catalogues not read yet, the biggest first.
@@ -222,7 +266,6 @@ module Creators
           data = tab(channel, tab, depth)
           @shelf.put(channel, Array(data["entries"]).grep(Hash).filter_map { |entry| listed(entry) })
           about_channel(channel, data) if tab == "videos"
-          pause
         end
         channel.update!(listed_at: Time.current)
       end
@@ -261,10 +304,11 @@ module Creators
 
     sig { void }
     def finish
-      @creator.update!(around: Surroundings.new(@creator).call, discovered_at: Time.current, discover_error: said)
+      found = @creator.videos.where(created_at: T.must(@creator.scan_started_at).., role: Results::IN_IT).exists?
+      every = found ? SEARCHES.min : (@creator.scan_every_hours * 2).clamp(SEARCHES.min, SEARCHES.max)
+      @creator.update!(around: Surroundings.new(@creator).call, discovered_at: Time.current, discover_error: said || @creator.discover_error,
+        scan_asked_at: nil, scan_started_at: nil, scan_done: [], scan_every_hours: every, scan_next_at: (every * rand(0.9..1.1)).hours.from_now,
+        check_next_at: next_check)
     end
-
-    sig { void }
-    def pause = sleep(PAUSE)
   end
 end

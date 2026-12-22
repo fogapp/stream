@@ -132,42 +132,25 @@ RSpec.describe "Creators", type: :request do
 
       patch "/api/v1/youtube/creators", params: { enabled: true }, headers: headers, as: :json
       expect(json["creators"]).to include("automatic" => true, "count" => 1, "scanning" => 0)
+      looked = instance_double(Creators::Discovery, call: nil)
+      allow(Creators::Discovery).to receive(:new).and_return(looked)
       WatchCreatorsJob.perform_now
-      expect(jobs).to eq(%w[DiscoverCreatorJob])
-    end
-
-    it "drops what was queued before it was turned off" do
-      expect(Creators::Discovery).not_to receive(:new)
-      DiscoverCreatorJob.perform_now(creator.id)
-      CheckCreatorJob.perform_now(creator.id)
-      expect(jobs).to be_empty
+      expect(looked).to have_received(:call).once
     end
 
     it "scans when asked, once however often it's asked" do
       2.times { post "/api/v1/creators/#{creator.id}/discover", headers: headers }
+      expect(jobs).to eq(%w[WatchCreatorsJob])
       Creator.create!(household: household, name: "Another", identified_at: Time.current)
       Creator.create!(household: household, name: "Not looked up")
       2.times { post "/api/v1/creators/scan", headers: headers }
-      expect(json).to include("automatic" => false, "scanning" => 2, "count" => 3)
-      expect(jobs).to eq(%w[DiscoverCreatorJob DiscoverCreatorJob])
+      expect(json).to include("automatic" => false, "scanning" => 2, "count" => 3, "held_until" => nil)
       get "/api/v1/creators/#{creator.id}", headers: headers
-      expect(json).to include("scanning" => true, "scans_automatically" => false)
+      expect(json).to include("scanning" => true, "scans_automatically" => false, "held_until" => nil)
 
-      looked = instance_double(Creators::Discovery, call: nil)
-      allow(Creators::Discovery).to receive(:new).and_return(looked)
-      DiscoverCreatorJob.perform_now(creator.id, by_hand: true)
-      expect(looked).to have_received(:call).once
-      expect(creator.reload.scan_asked_at).to be_nil
-    end
-
-    it "can be asked again after one that failed, or was lost" do
-      Creators::Scan.ask(Creator.where(id: creator.id))
-      allow(Creators::Discovery).to receive(:new).and_raise("broke")
-      expect { DiscoverCreatorJob.new.perform(creator.id, by_hand: true) }.to raise_error("broke")
-      expect(Creators::Scan.ask(Creator.where(id: creator.id))).to eq(1)
-      expect(Creators::Scan.ask(Creator.where(id: creator.id))).to eq(0)
-      creator.update!(scan_asked_at: 7.hours.ago)
-      expect(Creators::Scan.ask(Creator.where(id: creator.id))).to eq(1)
+      Pace.youtube.refused("Too many")
+      get "/api/v1/creators/#{creator.id}", headers: headers
+      expect(Time.zone.parse(json["held_until"])).to be_within(1.minute).of(1.hour.from_now)
     end
   end
 end

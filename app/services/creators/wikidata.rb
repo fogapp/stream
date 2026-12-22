@@ -16,8 +16,10 @@ module Creators
     # Most entities one request may ask for.
     BATCH = 50
 
-    # Seconds to wait when it says it's being asked too much.
-    SLOW_DOWN = 3
+    # The same question again within the hour is somebody picking the card
+    # they were just shown. How many share a name hardly changes.
+    KEPT = T.let(1.hour, ActiveSupport::Duration)
+    NAMES_KEPT = T.let(30.days, ActiveSupport::Duration)
 
     CHANNEL = "P2397"
     HANDLE = "P11245"
@@ -151,26 +153,21 @@ module Creators
     sig { params(name: String).returns(Integer) }
     def namesakes(name)
       wanted = name.downcase
-      matches(name, 20).count { |row| [ row["label"], *Array(row["aliases"]) ].compact.any? { |called| called.to_s.downcase == wanted } }
+      matches(name, 20, kept: NAMES_KEPT).count { |row| [ row["label"], *Array(row["aliases"]) ].compact.any? { |called| called.to_s.downcase == wanted } }
     end
 
     private
 
-    sig { params(name: String, limit: Integer).returns(T::Array[T::Hash[String, T.untyped]]) }
-    def matches(name, limit) = Array(ask(action: "wbsearchentities", search: name, language: "en", uselang: "en", limit: limit)["search"]).grep(Hash)
+    sig { params(name: String, limit: Integer, kept: ActiveSupport::Duration).returns(T::Array[T::Hash[String, T.untyped]]) }
+    def matches(name, limit, kept: KEPT)
+      Array(ask(kept: kept, action: "wbsearchentities", search: name, language: "en", uselang: "en", limit: limit)["search"]).grep(Hash)
+    end
 
-    # Asked too quickly, Wikidata says to wait a moment: once, it's worth it.
-    sig { params(query: T.untyped).returns(T::Hash[String, T.untyped]) }
-    def ask(**query)
-      waited = T.let(false, T::Boolean)
-      begin
-        parse_object(http_get(with_query(API, { format: "json", **query })), strict: true)
-      rescue UpstreamHttpClient::RateLimitError
-        raise if waited
-
-        waited = true
-        sleep(SLOW_DOWN)
-        retry
+    sig { params(kept: ActiveSupport::Duration, query: T.untyped).returns(T::Hash[String, T.untyped]) }
+    def ask(kept: KEPT, **query)
+      url = with_query(API, { format: "json", **query })
+      Rails.cache.fetch([ "wikidata", Digest::SHA256.hexdigest(url) ], expires_in: kept) do
+        Wikimedia.ask(self) { parse_object(http_get(url), strict: true) }
       end
     end
   end

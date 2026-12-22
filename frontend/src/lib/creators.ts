@@ -99,6 +99,14 @@ export function settling(creator: Pick<CreatorCard, "identified_at" | "avatar">)
   return creator.avatar === null && Date.now() - Date.parse(creator.identified_at) < PICTURES_MS;
 }
 
+/** YouTube asked Stream to slow down, and when it's asked again. */
+export function heldLine(until: string): string {
+  const at = new Date(until);
+  const today = at.toDateString() === new Date().toDateString();
+  const time = at.toLocaleString(undefined, { hour: "numeric", minute: "2-digit", ...(today ? {} : { weekday: "long" }) });
+  return `YouTube asked Stream to slow down, so it waits until ${time}.`;
+}
+
 const COMPACT = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
 
 /** 1.4M: an audience at a glance. */

@@ -53,12 +53,33 @@ RSpec.describe Creators::Identifier do
     stub_wikidata
     described_class.new(creator).call
     stub_request(:get, CreatorHelpers::WIKIDATA).with(query: hash_including({})).to_return(status: 500)
+    OutsideLimit.delete_all
+    Rails.cache.clear
     allow(Youtube::YtDlp).to receive(:json).and_raise(Youtube::YtDlp::Error, "HTTP Error 429")
 
     described_class.new(creator.reload).call
 
     expect(creator.reload.identify_error).to include("Wikidata didn't answer", "YouTube didn't answer: HTTP Error 429")
     expect(facts("link")).not_to be_empty
+  end
+
+  it "asks Wikidata for the rest later when it has to be left alone, and says nothing went wrong" do
+    stub_wikidata(namesakes: { "NL" => 10 })
+    allow(Pace.wikimedia.class).to receive(:wikimedia).and_wrap_original do |original|
+      original.call.tap { |pace| allow(pace).to receive(:spend) { (@asked = @asked.to_i + 1) > 4 ? raise(Pace::Wait.new("Wikimedia", 2.minutes.from_now)) : nil } }
+    end
+    IdentifyCreatorJob.perform_now(creator.id)
+    expect(creator.reload).to have_attributes(identified_at: be_present, identify_error: nil, identify_left: [ "names" ], real_name: "Ryan Letourneau")
+    expect(facts("alias").count { |fact| fact.data.key?("namesakes") }).to eq(1)
+    expect(enqueued_jobs.find { |job| job["job_class"] == "IdentifyCreatorJob" }[:at]).to be_within(30).of(2.minutes.from_now.to_f)
+
+    @asked = -10
+    WebMock.reset_executed_requests!
+    IdentifyCreatorJob.perform_now(creator.id)
+    expect(creator.reload.identify_left).to eq([])
+    expect(facts("alias").to_h { |fact| [ fact.value, fact.namesakes ] }).to eq("Northernlion" => 1, "Ryan Letourneau" => 1, "NL" => 10)
+    # Only what was left: who they are wasn't asked again.
+    expect(a_request(:get, CreatorHelpers::WIKIDATA).with(query: hash_including("action" => "wbgetentities"))).not_to have_been_made
   end
 
   describe "with web search set up" do

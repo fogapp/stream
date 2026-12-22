@@ -34,9 +34,10 @@ module Youtube
       passed = @channel.youtube_downloads.where(polled: false).pluck(:youtube_id).to_set
       backfill = @channel.last_polled_at.nil?
       reached = T.let([], T::Array[String])
-      tabs.each do |tab|
+      # All of them first: one that has to wait leaves nothing half queued.
+      tabs.map { |tab| entries(youtube_id, tab) }.each do |listed|
         queued = 0
-        entries(youtube_id, tab).each do |entry|
+        listed.each do |entry|
           id = entry["id"].to_s
           # A tab lists newest first: past the first known video is old news.
           # One fetched some other way isn't: what's older than it may not

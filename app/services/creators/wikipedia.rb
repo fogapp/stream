@@ -21,7 +21,7 @@ module Creators
     sig { params(title: String).returns(T.nilable(String)) }
     def summary(title)
       page = ERB::Util.url_encode(title.tr(" ", "_"))
-      parse_object(http_get("https://en.wikipedia.org/api/rest_v1/page/summary/#{page}"))["extract"].to_s.squish.presence
+      Wikimedia.ask(self) { parse_object(http_get("https://en.wikipedia.org/api/rest_v1/page/summary/#{page}")) }["extract"].to_s.squish.presence
     end
 
     sig { params(title: String).returns(String) }

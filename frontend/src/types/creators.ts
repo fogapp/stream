@@ -257,6 +257,8 @@ export interface CreatorDetail extends CreatorCard {
   discovered_at: string | null;
   /** Somebody asked for a scan that hasn't finished. */
   scanning: boolean;
+  /** YouTube asked Stream to slow down: it goes on after this. */
+  held_until: string | null;
   scans_automatically: boolean;
   discover_error: string | null;
   glance: CreatorGlance;

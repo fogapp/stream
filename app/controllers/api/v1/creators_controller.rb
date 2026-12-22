@@ -75,7 +75,7 @@ module Api
       # The same for everyone who's been looked up, one after another.
       sig { void }
       def scan
-        Creators::Scan.ask(Creator.where.not(identified_at: nil).order(Arel.sql("discovered_at NULLS FIRST")))
+        Creators::Scan.ask(Creator.where.not(identified_at: nil))
         render json: Creators::Scan.status, status: :accepted
       end
 
@@ -88,6 +88,7 @@ module Api
 
       sig { void }
       def refresh
+        creator.update!(identify_left: [])
         IdentifyCreatorJob.perform_later(creator.id)
         head :accepted
       end

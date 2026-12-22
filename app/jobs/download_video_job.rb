@@ -10,6 +10,8 @@ class DownloadVideoJob < ApplicationJob
   queue_as :youtube
   limits_concurrency to: 2, key: ->(_download_id) { "youtube_download" }, duration: 4.hours
 
+  # In the queue's own time: two are ever waiting at once.
+  PATIENCE = 600
   RETRY_AFTER = T.let(30.minutes, ActiveSupport::Duration)
 
   sig { params(download_id: String).void }
@@ -18,7 +20,12 @@ class DownloadVideoJob < ApplicationJob
     return if download.nil?
     return unless [ YoutubeDownload::State::Queued, YoutubeDownload::State::Downloading ].include?(download.state_enum)
 
-    Youtube::Downloader.new(download).call
+    tries = download.attempts
+    Pace.in_background(patience: PATIENCE) { Youtube::Downloader.new(download).call }
+  rescue Pace::Wait => e
+    # YouTube is to be left alone, which isn't this video's doing.
+    T.must(download).update!(state: YoutubeDownload::State::Queued.serialize, attempts: T.must(tries))
+    self.class.set(wait_until: e.at + rand(60).seconds).perform_later(download_id)
   rescue Youtube::YtDlp::Error, Youtube::Tracker::NoDownloadFolder, SystemCallError => e
     failed(T.must(download), e)
   end

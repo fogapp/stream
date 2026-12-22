@@ -11,6 +11,9 @@ module Youtube
 
     class Error < UpstreamHttpClient::Error; end
 
+    # Beside a page of the site.
+    COST = 0.5
+
     class Entry < T::Struct
       const :youtube_id, String
       const :title, String
@@ -35,12 +38,22 @@ module Youtube
     def read(channel_id)
       raise Error, "Not a channel id" unless channel_id.match?(Urls::CHANNEL_ID)
 
-      doc = Nokogiri::XML(http_get("https://www.youtube.com/feeds/videos.xml?channel_id=#{channel_id}").body.to_s) { |config| config.nonet }
+      Pace.youtube.spend(COST)
+      doc = Nokogiri::XML(fetch(channel_id)) { |config| config.nonet }
       doc.remove_namespaces!
       Listing.new(title: doc.at_xpath("/feed/title")&.text.to_s.squish.presence || channel_id, entries: doc.xpath("/feed/entry").filter_map { |node| entry(node) })
     end
 
     private
+
+    sig { params(channel_id: String).returns(String) }
+    def fetch(channel_id)
+      http_get("https://www.youtube.com/feeds/videos.xml?channel_id=#{channel_id}").body.to_s
+    rescue UpstreamHttpClient::RateLimitError => e
+      error = T.cast(e, UpstreamHttpClient::Error)
+      Pace.youtube.refused(error.message, retry_after: error.retry_after)
+      raise
+    end
 
     sig { params(node: T.untyped).returns(T.nilable(Entry)) }
     def entry(node)

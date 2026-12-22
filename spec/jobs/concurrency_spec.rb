@@ -9,7 +9,7 @@ require "rails_helper"
 # to FAN_OUT.
 RSpec.describe "Job concurrency" do
   FAN_OUT = [ CaptureLiveStillsJob, DetectLibraryChangesJob, FetchTrailersJob, FollowGamesJob, IdentifyCreatorsJob, IdentifyVideosJob, ImmichSyncsJob, PollChannelsJob,
-              PrepareAiringsJob, RefreshSponsorSegmentsJob, ScheduleStationsJob, WatchCreatorsJob ].freeze
+              PrepareAiringsJob, RefreshSponsorSegmentsJob, ScheduleStationsJob ].freeze
 
   # Every job in app/jobs — not the ones other specs define for themselves.
   def jobs

@@ -34,8 +34,13 @@ module UpstreamHttpClient
     sig { returns(T.nilable(String)) }
     attr_reader :detail
 
-    sig { params(message: String, status: T.nilable(Integer), detail: T.nilable(String), connection: T::Boolean).void }
-    def initialize(message, status: nil, detail: nil, connection: false)
+    # Seconds a rate limit asked for (Retry-After), when it said.
+    sig { returns(T.nilable(Integer)) }
+    attr_reader :retry_after
+
+    sig { params(message: String, status: T.nilable(Integer), detail: T.nilable(String), connection: T::Boolean, retry_after: T.nilable(Integer)).void }
+    def initialize(message, status: nil, detail: nil, connection: false, retry_after: nil)
+      @retry_after = retry_after
       @status = status
       @detail = detail
       @connection = connection
@@ -530,7 +535,7 @@ module UpstreamHttpClient
     when ::Net::HTTPTooManyRequests
       detail = upstream_detail(error_body, response)
       raise error_class.rate_limited.new("#{service_name} rate limited this request#{suffix(detail)}",
-        status: 429, detail: detail)
+        status: 429, detail: detail, retry_after: response["Retry-After"].to_s[/\A\d+\z/]&.to_i)
     when ::Net::HTTPUnauthorized, ::Net::HTTPForbidden
       detail = upstream_detail(error_body, response)
       raise error_class.unauthorized.new("#{service_name} rejected our credentials#{suffix(detail)}",

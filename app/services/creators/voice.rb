@@ -59,6 +59,10 @@ module Creators
       @voice.update!(last_error: e.message.truncate(300), tried_at: Time.current)
       Judge.new(@creator.reload).call
       0
+    rescue Pace::Wait
+      # The rest are listened to after the next scan.
+      Judge.new(@creator.reload).call
+      0
     end
 
     # The middle of the voice there's most of among these, or nil when no

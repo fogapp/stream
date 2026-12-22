@@ -15,6 +15,6 @@ class ListenForCreatorJob < ApplicationJob
     creator = Creator.unscoped.find_by(id: creator_id)
     return if creator.nil?
 
-    Creators::Voice.new(creator, listening: Creators::Listening.new(hold: HoldHeavyWhileWatchingJob.hold)).call
+    Pace.in_background { Creators::Voice.new(creator, listening: Creators::Listening.new(hold: HoldHeavyWhileWatchingJob.hold)).call }
   end
 end

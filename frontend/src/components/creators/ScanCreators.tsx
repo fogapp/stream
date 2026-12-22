@@ -3,6 +3,7 @@ import { Search } from "lucide-react";
 import { api } from "@/api/client";
 import { plural } from "@/lib/format";
 import { keys } from "@/lib/queryKeys";
+import { heldLine } from "@/lib/creators";
 import { relativeTime } from "@/lib/time";
 import { Button } from "@/components/ui/Button";
 import type { CreatorScan, YoutubeStatus } from "@/types";
@@ -35,7 +36,8 @@ export function ScanCreators() {
   );
 }
 
-function scanLine({ automatic, scanning, last_scanned_at: last }: CreatorScan): string {
-  if (scanning > 0) return `Scanning YouTube, ${plural(scanning, "creator")} to go.`;
+function scanLine({ automatic, scanning, last_scanned_at: last, held_until: held }: CreatorScan): string {
+  if (held) return `${heldLine(held)} ${scanning > 0 ? `${plural(scanning, "scan")} will go on after that.` : ""}`.trim();
+  if (scanning > 0) return `Scanning YouTube a little at a time, ${plural(scanning, "creator")} to go.`;
   return `Automatic scanning is ${automatic ? "on" : "off"}. ${last ? `Last scan ${relativeTime(last)}.` : "Not scanned yet."}`;
 }

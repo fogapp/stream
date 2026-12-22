@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Pencil, RefreshCw, Search, Trash2 } from "lucide-react";
 import { api } from "@/api/client";
-import { settling } from "@/lib/creators";
+import { heldLine, settling } from "@/lib/creators";
 import { creatorFeedQuery } from "@/lib/queries";
 import { keys } from "@/lib/queryKeys";
 import { relativeTime } from "@/lib/time";
@@ -159,9 +159,10 @@ function Page({ creator }: { creator: Creator }) {
 function ScanNote({ creator }: { creator: Creator }) {
   const first = creator.discovered_at === null;
   if (creator.scanning || (first && creator.scans_automatically)) {
+    if (creator.held_until) return <p className="text-sm text-warning">{heldLine(creator.held_until)} The scan goes on after that.</p>;
     return (
       <p className="text-sm text-muted">
-        Searching YouTube for them. What&apos;s found shows up as it&apos;s found{first ? "; the first time takes a few minutes" : ""}.
+        Searching YouTube for them. What&apos;s found shows up as it&apos;s found{first ? "; the first time can take half an hour, a little at a time" : ""}.
       </p>
     );
   }

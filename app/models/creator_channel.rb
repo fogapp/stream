@@ -36,7 +36,7 @@ class CreatorChannel < ApplicationRecord
   sig { returns(Creators::Evidence::Profile) }
   def profile = Creators::Evidence::Profile.new(uploads: uploads, linked: linked, named: named, hosted: hosted)
 
-  # One about them, checked every hour for something new.
+  # One about them, checked as often as it posts.
   sig { returns(T::Boolean) }
   def watched?
     return false if rule_enum == Rule::Ignore

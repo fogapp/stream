@@ -50,7 +50,7 @@ module CreatorSerializer
       **card(creator, ArtworkSerializer.index([ creator ])),
       bio: creator.bio, bio_source_url: (creator.bio_source_url unless creator.locked?(:bio)), wikidata_id: creator.wikidata_id,
       locked_fields: creator.locked_fields, identify_error: creator.identify_error, discovered_at: creator.discovered_at,
-      discover_error: creator.discover_error, scanning: Creators::Scan.waiting?(creator), scans_automatically: Creators::Scan.automatic?,
+      discover_error: creator.discover_error, scanning: creator.scan_asked_at.present?, held_until: Pace.youtube.held_until, scans_automatically: Creators::Scan.automatic?,
       glance: Creators::Results.new(creator).glance, disk: Creators::Results.new(creator).disk,
       disk_budget_gb: creator.disk_budget_gb, get_shorts: creator.get_shorts,
       around: { people: creator.around.fetch("people", []), topics: creator.around.fetch("topics", []) },

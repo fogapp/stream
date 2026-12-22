@@ -110,7 +110,7 @@ RSpec.describe "What was found for a creator", type: :request do
     expect(json.sole["new_count"]).to eq(0)
 
     post "#{path}/discover", headers: headers
-    expect(enqueued_jobs.last["job_class"]).to eq("DiscoverCreatorJob")
+    expect(enqueued_jobs.last["job_class"]).to eq("WatchCreatorsJob")
   end
 
   describe "downloading" do
@@ -159,18 +159,5 @@ RSpec.describe "What was found for a creator", type: :request do
   it "goes with its household" do
     household.destroy!
     expect([ Creator, CreatorChannel, CreatorVideo ].sum { |kind| kind.where(household_id: household.id).count }).to eq(0)
-  end
-
-  it "searches for each creator once a day, and checks their channels every other hour of it, when that's automatic" do
-    AppSetting.current.update!(scan_creators: true)
-    fresh = Creator.create!(household: household, name: "New", identified_at: Time.current)
-    Creator.create!(household: household, name: "Unknown yet")
-    WatchCreatorsJob.perform_now
-    creator.update!(discovered_at: 2.hours.ago)
-    expect(enqueued_jobs.map { |job| [ job["job_class"], job["arguments"].first ] }).to contain_exactly([ "DiscoverCreatorJob", fresh.id ], [ "DiscoverCreatorJob", creator.id ])
-    clear_enqueued_jobs
-    fresh.update!(discovered_at: 1.hour.ago)
-    WatchCreatorsJob.perform_now
-    expect(enqueued_jobs.map { |job| job["job_class"] }).to eq(%w[CheckCreatorJob CheckCreatorJob])
   end
 end

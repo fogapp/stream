@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_22_180000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_23_100000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "citext"
   enable_extension "pg_catalog.plpgsql"
@@ -356,6 +356,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_22_180000) do
     t.datetime "updated_at", null: false
     t.datetime "get_since"
     t.boolean "preferred", default: false, null: false
+    t.datetime "check_next_at"
     t.index ["creator_id", "youtube_id"], name: "index_creator_channels_on_creator_id_and_youtube_id", unique: true
     t.index ["household_id"], name: "index_creator_channels_on_household_id"
   end
@@ -513,6 +514,12 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_22_180000) do
     t.integer "disk_budget_gb", default: 100, null: false
     t.boolean "get_shorts", default: false, null: false
     t.datetime "scan_asked_at"
+    t.datetime "scan_started_at"
+    t.string "scan_done", default: [], null: false, array: true
+    t.datetime "scan_next_at"
+    t.integer "scan_every_hours", default: 24, null: false
+    t.datetime "check_next_at"
+    t.string "identify_left", default: [], null: false, array: true
     t.index ["household_id", "wikidata_id"], name: "index_creators_on_household_id_and_wikidata_id", unique: true, where: "(wikidata_id IS NOT NULL)"
     t.index ["household_id"], name: "index_creators_on_household_id"
   end
@@ -1005,6 +1012,19 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_22_180000) do
     t.index ["household_id"], name: "index_optimized_versions_on_household_id"
     t.index ["media_file_id"], name: "index_optimized_versions_on_media_file_id", unique: true
     t.index ["state", "needed_at"], name: "index_optimized_versions_on_state_and_needed_at"
+  end
+
+  create_table "outside_limits", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.string "name", null: false
+    t.float "tokens", null: false
+    t.datetime "refilled_at", null: false
+    t.datetime "held_until"
+    t.datetime "refused_at"
+    t.integer "refusals", default: 0, null: false
+    t.string "said"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["name"], name: "index_outside_limits_on_name", unique: true
   end
 
   create_table "path_mappings", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|

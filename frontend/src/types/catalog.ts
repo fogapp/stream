@@ -447,6 +447,8 @@ export interface CreatorScan {
   /** Asked for by someone, and not finished. */
   scanning: number;
   last_scanned_at: string | null;
+  /** YouTube asked Stream to slow down: nothing's asked by itself until then. */
+  held_until: string | null;
 }
 
 export interface YoutubePreview {

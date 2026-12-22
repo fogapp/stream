@@ -911,6 +911,51 @@ class Creator
     sig { void }
     def bio_will_change!; end
 
+    sig { returns(T.nilable(::ActiveSupport::TimeWithZone)) }
+    def check_next_at; end
+
+    sig { params(value: T.nilable(::ActiveSupport::TimeWithZone)).returns(T.nilable(::ActiveSupport::TimeWithZone)) }
+    def check_next_at=(value); end
+
+    sig { returns(T::Boolean) }
+    def check_next_at?; end
+
+    sig { returns(T.nilable(::ActiveSupport::TimeWithZone)) }
+    def check_next_at_before_last_save; end
+
+    sig { returns(T.untyped) }
+    def check_next_at_before_type_cast; end
+
+    sig { returns(T::Boolean) }
+    def check_next_at_came_from_user?; end
+
+    sig { returns(T.nilable([T.nilable(::ActiveSupport::TimeWithZone), T.nilable(::ActiveSupport::TimeWithZone)])) }
+    def check_next_at_change; end
+
+    sig { returns(T.nilable([T.nilable(::ActiveSupport::TimeWithZone), T.nilable(::ActiveSupport::TimeWithZone)])) }
+    def check_next_at_change_to_be_saved; end
+
+    sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
+    def check_next_at_changed?(from: T.unsafe(nil), to: T.unsafe(nil)); end
+
+    sig { returns(T.nilable(::ActiveSupport::TimeWithZone)) }
+    def check_next_at_in_database; end
+
+    sig { returns(T.nilable([T.nilable(::ActiveSupport::TimeWithZone), T.nilable(::ActiveSupport::TimeWithZone)])) }
+    def check_next_at_previous_change; end
+
+    sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
+    def check_next_at_previously_changed?(from: T.unsafe(nil), to: T.unsafe(nil)); end
+
+    sig { returns(T.nilable(::ActiveSupport::TimeWithZone)) }
+    def check_next_at_previously_was; end
+
+    sig { returns(T.nilable(::ActiveSupport::TimeWithZone)) }
+    def check_next_at_was; end
+
+    sig { void }
+    def check_next_at_will_change!; end
+
     sig { returns(::ActiveSupport::TimeWithZone) }
     def created_at; end
 
@@ -1362,6 +1407,51 @@ class Creator
     def identify_error_will_change!; end
 
     sig { returns(T::Array[::String]) }
+    def identify_left; end
+
+    sig { params(value: T::Array[::String]).returns(T::Array[::String]) }
+    def identify_left=(value); end
+
+    sig { returns(T::Boolean) }
+    def identify_left?; end
+
+    sig { returns(T.nilable(T::Array[::String])) }
+    def identify_left_before_last_save; end
+
+    sig { returns(T.untyped) }
+    def identify_left_before_type_cast; end
+
+    sig { returns(T::Boolean) }
+    def identify_left_came_from_user?; end
+
+    sig { returns(T.nilable([T::Array[::String], T::Array[::String]])) }
+    def identify_left_change; end
+
+    sig { returns(T.nilable([T::Array[::String], T::Array[::String]])) }
+    def identify_left_change_to_be_saved; end
+
+    sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
+    def identify_left_changed?(from: T.unsafe(nil), to: T.unsafe(nil)); end
+
+    sig { returns(T.nilable(T::Array[::String])) }
+    def identify_left_in_database; end
+
+    sig { returns(T.nilable([T::Array[::String], T::Array[::String]])) }
+    def identify_left_previous_change; end
+
+    sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
+    def identify_left_previously_changed?(from: T.unsafe(nil), to: T.unsafe(nil)); end
+
+    sig { returns(T.nilable(T::Array[::String])) }
+    def identify_left_previously_was; end
+
+    sig { returns(T.nilable(T::Array[::String])) }
+    def identify_left_was; end
+
+    sig { void }
+    def identify_left_will_change!; end
+
+    sig { returns(T::Array[::String]) }
     def locked_fields; end
 
     sig { params(value: T::Array[::String]).returns(T::Array[::String]) }
@@ -1512,6 +1602,9 @@ class Creator
     def restore_bio_source_url!; end
 
     sig { void }
+    def restore_check_next_at!; end
+
+    sig { void }
     def restore_created_at!; end
 
     sig { void }
@@ -1542,6 +1635,9 @@ class Creator
     def restore_identify_error!; end
 
     sig { void }
+    def restore_identify_left!; end
+
+    sig { void }
     def restore_locked_fields!; end
 
     sig { void }
@@ -1552,6 +1648,18 @@ class Creator
 
     sig { void }
     def restore_scan_asked_at!; end
+
+    sig { void }
+    def restore_scan_done!; end
+
+    sig { void }
+    def restore_scan_every_hours!; end
+
+    sig { void }
+    def restore_scan_next_at!; end
+
+    sig { void }
+    def restore_scan_started_at!; end
 
     sig { void }
     def restore_seen_at!; end
@@ -1594,6 +1702,12 @@ class Creator
 
     sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
     def saved_change_to_bio_source_url?(from: T.unsafe(nil), to: T.unsafe(nil)); end
+
+    sig { returns(T.nilable([T.nilable(::ActiveSupport::TimeWithZone), T.nilable(::ActiveSupport::TimeWithZone)])) }
+    def saved_change_to_check_next_at; end
+
+    sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
+    def saved_change_to_check_next_at?(from: T.unsafe(nil), to: T.unsafe(nil)); end
 
     sig { returns(T.nilable([::ActiveSupport::TimeWithZone, ::ActiveSupport::TimeWithZone])) }
     def saved_change_to_created_at; end
@@ -1656,6 +1770,12 @@ class Creator
     def saved_change_to_identify_error?(from: T.unsafe(nil), to: T.unsafe(nil)); end
 
     sig { returns(T.nilable([T::Array[::String], T::Array[::String]])) }
+    def saved_change_to_identify_left; end
+
+    sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
+    def saved_change_to_identify_left?(from: T.unsafe(nil), to: T.unsafe(nil)); end
+
+    sig { returns(T.nilable([T::Array[::String], T::Array[::String]])) }
     def saved_change_to_locked_fields; end
 
     sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
@@ -1678,6 +1798,30 @@ class Creator
 
     sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
     def saved_change_to_scan_asked_at?(from: T.unsafe(nil), to: T.unsafe(nil)); end
+
+    sig { returns(T.nilable([T::Array[::String], T::Array[::String]])) }
+    def saved_change_to_scan_done; end
+
+    sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
+    def saved_change_to_scan_done?(from: T.unsafe(nil), to: T.unsafe(nil)); end
+
+    sig { returns(T.nilable([::Integer, ::Integer])) }
+    def saved_change_to_scan_every_hours; end
+
+    sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
+    def saved_change_to_scan_every_hours?(from: T.unsafe(nil), to: T.unsafe(nil)); end
+
+    sig { returns(T.nilable([T.nilable(::ActiveSupport::TimeWithZone), T.nilable(::ActiveSupport::TimeWithZone)])) }
+    def saved_change_to_scan_next_at; end
+
+    sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
+    def saved_change_to_scan_next_at?(from: T.unsafe(nil), to: T.unsafe(nil)); end
+
+    sig { returns(T.nilable([T.nilable(::ActiveSupport::TimeWithZone), T.nilable(::ActiveSupport::TimeWithZone)])) }
+    def saved_change_to_scan_started_at; end
+
+    sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
+    def saved_change_to_scan_started_at?(from: T.unsafe(nil), to: T.unsafe(nil)); end
 
     sig { returns(T.nilable([T.nilable(::ActiveSupport::TimeWithZone), T.nilable(::ActiveSupport::TimeWithZone)])) }
     def saved_change_to_seen_at; end
@@ -1747,6 +1891,186 @@ class Creator
 
     sig { void }
     def scan_asked_at_will_change!; end
+
+    sig { returns(T::Array[::String]) }
+    def scan_done; end
+
+    sig { params(value: T::Array[::String]).returns(T::Array[::String]) }
+    def scan_done=(value); end
+
+    sig { returns(T::Boolean) }
+    def scan_done?; end
+
+    sig { returns(T.nilable(T::Array[::String])) }
+    def scan_done_before_last_save; end
+
+    sig { returns(T.untyped) }
+    def scan_done_before_type_cast; end
+
+    sig { returns(T::Boolean) }
+    def scan_done_came_from_user?; end
+
+    sig { returns(T.nilable([T::Array[::String], T::Array[::String]])) }
+    def scan_done_change; end
+
+    sig { returns(T.nilable([T::Array[::String], T::Array[::String]])) }
+    def scan_done_change_to_be_saved; end
+
+    sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
+    def scan_done_changed?(from: T.unsafe(nil), to: T.unsafe(nil)); end
+
+    sig { returns(T.nilable(T::Array[::String])) }
+    def scan_done_in_database; end
+
+    sig { returns(T.nilable([T::Array[::String], T::Array[::String]])) }
+    def scan_done_previous_change; end
+
+    sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
+    def scan_done_previously_changed?(from: T.unsafe(nil), to: T.unsafe(nil)); end
+
+    sig { returns(T.nilable(T::Array[::String])) }
+    def scan_done_previously_was; end
+
+    sig { returns(T.nilable(T::Array[::String])) }
+    def scan_done_was; end
+
+    sig { void }
+    def scan_done_will_change!; end
+
+    sig { returns(::Integer) }
+    def scan_every_hours; end
+
+    sig { params(value: ::Integer).returns(::Integer) }
+    def scan_every_hours=(value); end
+
+    sig { returns(T::Boolean) }
+    def scan_every_hours?; end
+
+    sig { returns(T.nilable(::Integer)) }
+    def scan_every_hours_before_last_save; end
+
+    sig { returns(T.untyped) }
+    def scan_every_hours_before_type_cast; end
+
+    sig { returns(T::Boolean) }
+    def scan_every_hours_came_from_user?; end
+
+    sig { returns(T.nilable([::Integer, ::Integer])) }
+    def scan_every_hours_change; end
+
+    sig { returns(T.nilable([::Integer, ::Integer])) }
+    def scan_every_hours_change_to_be_saved; end
+
+    sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
+    def scan_every_hours_changed?(from: T.unsafe(nil), to: T.unsafe(nil)); end
+
+    sig { returns(T.nilable(::Integer)) }
+    def scan_every_hours_in_database; end
+
+    sig { returns(T.nilable([::Integer, ::Integer])) }
+    def scan_every_hours_previous_change; end
+
+    sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
+    def scan_every_hours_previously_changed?(from: T.unsafe(nil), to: T.unsafe(nil)); end
+
+    sig { returns(T.nilable(::Integer)) }
+    def scan_every_hours_previously_was; end
+
+    sig { returns(T.nilable(::Integer)) }
+    def scan_every_hours_was; end
+
+    sig { void }
+    def scan_every_hours_will_change!; end
+
+    sig { returns(T.nilable(::ActiveSupport::TimeWithZone)) }
+    def scan_next_at; end
+
+    sig { params(value: T.nilable(::ActiveSupport::TimeWithZone)).returns(T.nilable(::ActiveSupport::TimeWithZone)) }
+    def scan_next_at=(value); end
+
+    sig { returns(T::Boolean) }
+    def scan_next_at?; end
+
+    sig { returns(T.nilable(::ActiveSupport::TimeWithZone)) }
+    def scan_next_at_before_last_save; end
+
+    sig { returns(T.untyped) }
+    def scan_next_at_before_type_cast; end
+
+    sig { returns(T::Boolean) }
+    def scan_next_at_came_from_user?; end
+
+    sig { returns(T.nilable([T.nilable(::ActiveSupport::TimeWithZone), T.nilable(::ActiveSupport::TimeWithZone)])) }
+    def scan_next_at_change; end
+
+    sig { returns(T.nilable([T.nilable(::ActiveSupport::TimeWithZone), T.nilable(::ActiveSupport::TimeWithZone)])) }
+    def scan_next_at_change_to_be_saved; end
+
+    sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
+    def scan_next_at_changed?(from: T.unsafe(nil), to: T.unsafe(nil)); end
+
+    sig { returns(T.nilable(::ActiveSupport::TimeWithZone)) }
+    def scan_next_at_in_database; end
+
+    sig { returns(T.nilable([T.nilable(::ActiveSupport::TimeWithZone), T.nilable(::ActiveSupport::TimeWithZone)])) }
+    def scan_next_at_previous_change; end
+
+    sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
+    def scan_next_at_previously_changed?(from: T.unsafe(nil), to: T.unsafe(nil)); end
+
+    sig { returns(T.nilable(::ActiveSupport::TimeWithZone)) }
+    def scan_next_at_previously_was; end
+
+    sig { returns(T.nilable(::ActiveSupport::TimeWithZone)) }
+    def scan_next_at_was; end
+
+    sig { void }
+    def scan_next_at_will_change!; end
+
+    sig { returns(T.nilable(::ActiveSupport::TimeWithZone)) }
+    def scan_started_at; end
+
+    sig { params(value: T.nilable(::ActiveSupport::TimeWithZone)).returns(T.nilable(::ActiveSupport::TimeWithZone)) }
+    def scan_started_at=(value); end
+
+    sig { returns(T::Boolean) }
+    def scan_started_at?; end
+
+    sig { returns(T.nilable(::ActiveSupport::TimeWithZone)) }
+    def scan_started_at_before_last_save; end
+
+    sig { returns(T.untyped) }
+    def scan_started_at_before_type_cast; end
+
+    sig { returns(T::Boolean) }
+    def scan_started_at_came_from_user?; end
+
+    sig { returns(T.nilable([T.nilable(::ActiveSupport::TimeWithZone), T.nilable(::ActiveSupport::TimeWithZone)])) }
+    def scan_started_at_change; end
+
+    sig { returns(T.nilable([T.nilable(::ActiveSupport::TimeWithZone), T.nilable(::ActiveSupport::TimeWithZone)])) }
+    def scan_started_at_change_to_be_saved; end
+
+    sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
+    def scan_started_at_changed?(from: T.unsafe(nil), to: T.unsafe(nil)); end
+
+    sig { returns(T.nilable(::ActiveSupport::TimeWithZone)) }
+    def scan_started_at_in_database; end
+
+    sig { returns(T.nilable([T.nilable(::ActiveSupport::TimeWithZone), T.nilable(::ActiveSupport::TimeWithZone)])) }
+    def scan_started_at_previous_change; end
+
+    sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
+    def scan_started_at_previously_changed?(from: T.unsafe(nil), to: T.unsafe(nil)); end
+
+    sig { returns(T.nilable(::ActiveSupport::TimeWithZone)) }
+    def scan_started_at_previously_was; end
+
+    sig { returns(T.nilable(::ActiveSupport::TimeWithZone)) }
+    def scan_started_at_was; end
+
+    sig { void }
+    def scan_started_at_will_change!; end
 
     sig { returns(T.nilable(::ActiveSupport::TimeWithZone)) }
     def seen_at; end
@@ -1944,6 +2268,9 @@ class Creator
     def will_save_change_to_bio_source_url?(from: T.unsafe(nil), to: T.unsafe(nil)); end
 
     sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
+    def will_save_change_to_check_next_at?(from: T.unsafe(nil), to: T.unsafe(nil)); end
+
+    sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
     def will_save_change_to_created_at?(from: T.unsafe(nil), to: T.unsafe(nil)); end
 
     sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
@@ -1974,6 +2301,9 @@ class Creator
     def will_save_change_to_identify_error?(from: T.unsafe(nil), to: T.unsafe(nil)); end
 
     sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
+    def will_save_change_to_identify_left?(from: T.unsafe(nil), to: T.unsafe(nil)); end
+
+    sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
     def will_save_change_to_locked_fields?(from: T.unsafe(nil), to: T.unsafe(nil)); end
 
     sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
@@ -1984,6 +2314,18 @@ class Creator
 
     sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
     def will_save_change_to_scan_asked_at?(from: T.unsafe(nil), to: T.unsafe(nil)); end
+
+    sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
+    def will_save_change_to_scan_done?(from: T.unsafe(nil), to: T.unsafe(nil)); end
+
+    sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
+    def will_save_change_to_scan_every_hours?(from: T.unsafe(nil), to: T.unsafe(nil)); end
+
+    sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
+    def will_save_change_to_scan_next_at?(from: T.unsafe(nil), to: T.unsafe(nil)); end
+
+    sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
+    def will_save_change_to_scan_started_at?(from: T.unsafe(nil), to: T.unsafe(nil)); end
 
     sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
     def will_save_change_to_seen_at?(from: T.unsafe(nil), to: T.unsafe(nil)); end

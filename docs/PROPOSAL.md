@@ -475,11 +475,37 @@ too. Off, nothing scheduled runs, and adding or correcting someone starts no
 search. A scan that's been asked for isn't queued twice. A scan's own
 downloads and listening follow it either way.
 
-**Looking.** Once a day when automatic (`Creators::Discovery`), one creator at a time for
-the whole server: their own channels are listed; YouTube is searched under
+**What's next** (`Creators::Rounds`). One job, every five minutes, for every
+creator there is, doing one thing at a time: a scan somebody asked for, then
+one that's begun or due, then channels due a look. A round lasts four
+minutes, or until `Pace` says to wait, and the next goes on from there: a
+scan remembers which searches it has made, and channels say for themselves
+whether they've been read. So more creators make it slower, never more
+hurried. A channel is due about twice for every video it posts, between an
+hour and three days (twelve hours at most for one that's fetched from, a week
+for one asleep), a little either way so they don't come due together. A
+search of all of YouTube is due daily, and each that finds nothing new
+doubles that, to a week.
+
+**Not asking too much** (`Pace`). Each outside site has one allowance for the
+whole server, a row in Postgres that refills by the minute. Everything
+that asks YouTube spends from it, about a page's worth at a time, whether
+it's a creator's or not: 480 pages an hour after the first 80, where yt-dlp's
+wiki puts a guest's limit near a thousand. Background work leaves some of
+it for people, and one that would wait too long stops and is carried on
+later. Wikidata and Wikipedia count as one, and allow ten questions a minute
+from a client that doesn't say how to reach whoever runs it, so Stream asks
+no more than that. When a site refuses, every scan, poll and download
+waits: an hour, then six, then a day for YouTube; two minutes, then fifteen,
+then an hour for Wikimedia, or for as long as it says. That costs a download
+none of its tries, an Activity entry says so, and somebody pasting a link
+is still let through to YouTube.
+
+**Looking** (`Creators::Discovery`), one creator at a time for the whole
+server: their own channels are listed; YouTube is searched under
 each name for channels and videos; each new channel's feed says what share
 of its uploads link to or name them; the back catalogue of the ones about
-them is listed, two hundred deep. Every hour in between, the feeds of those
+them is listed, two hundred deep. In between, the feeds of those
 channels are read — one small request each, no yt-dlp — and only one with
 something new is listed again, for the lengths a feed leaves out. A name
 others share is not searched for when they're known by one nobody has:

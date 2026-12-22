@@ -166,10 +166,14 @@ module Youtube
 
     sig { params(argv: T::Array[String], timeout: Integer, warnings: T::Boolean).returns(ToolRunner::Result) }
     def self.run(argv, timeout:, warnings: false)
-      result = ToolRunner.run([ path, "--ignore-config", *(warnings ? [] : [ "--no-warnings" ]), "--no-progress", *argv ], timeout: timeout)
+      asks_youtube = youtube?(argv.last.to_s)
+      Pace.youtube.spend(cost(argv)) if asks_youtube
+      gently = asks_youtube && Pace.background ? GENTLY : []
+      result = ToolRunner.run([ path, "--ignore-config", *(warnings ? [] : [ "--no-warnings" ]), "--no-progress", *gently, *argv ], timeout: timeout)
       return result if result.success?
 
       message = result.stderr.lines.grep(/ERROR/).last || result.stderr.lines.last || "exited #{result.status}"
+      Pace.youtube.refused(message.strip.delete_prefix("ERROR: ")) if asks_youtube && REFUSED.match?(message)
       raise Error, message.strip.delete_prefix("ERROR: ").truncate(300)
     rescue ToolRunner::Timeout => e
       raise Error, e.message
@@ -177,6 +181,32 @@ module Youtube
       raise Error, "Couldn't run yt-dlp: #{e.message}"
     end
     private_class_method :run
+
+    # YouTube saying it's been asked too much, rather than that something's
+    # wrong with a video. A 403 isn't here: it's as often a yt-dlp that
+    # YouTube has moved on from.
+    REFUSED = /confirm you.re not a bot|HTTP Error 429|Too Many Requests|isn.t available, try again later|rate.limited by YouTube/i
+    # A listing is several pages, and nobody's in a hurry for them.
+    GENTLY = %w[--sleep-requests 1].freeze
+    # Entries on a page of a listing, and what a whole one is taken for.
+    PER_PAGE = 30
+    WHOLE_LISTING = 10.0
+    # A video: its page, its player, and what comes with it.
+    ONE_VIDEO = 4.0
+
+    sig { params(url: String).returns(T::Boolean) }
+    def self.youtube?(url) = url.match?(%r{\Ahttps://(?:[a-z]+\.)?(?:youtube\.com|youtu\.be)/})
+    private_class_method :youtube?
+
+    # About how many pages of the site it takes.
+    sig { params(argv: T::Array[String]).returns(Float) }
+    def self.cost(argv)
+      return ONE_VIDEO unless argv.include?("--flat-playlist")
+
+      at = argv.index("--playlist-end")
+      at ? (argv.fetch(at + 1).to_f / PER_PAGE).ceil.to_f : WHOLE_LISTING
+    end
+    private_class_method :cost
 
     # yt-dlp's own release downloads, from GitHub.
     class Releases

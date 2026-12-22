@@ -25,8 +25,6 @@ module CreatorHelpers
   end
 
   def stub_wikidata(namesakes: {})
-    allow_any_instance_of(Creators::Wikidata).to receive(:sleep) # rubocop:disable RSpec/AnyInstance
-    allow_any_instance_of(Creators::Identifier).to receive(:sleep) # rubocop:disable RSpec/AnyInstance
     names = { "Q1" => "Ryan", "Q2" => "Letourneau", "Q16" => "Canada" }.transform_values { |name| { "labels" => { "en" => { "value" => name } } } }
     stub_request(:get, WIKIDATA).with(query: hash_including({})).to_return do |request|
       asked = request.uri.query_values
@@ -53,7 +51,11 @@ module CreatorHelpers
   end
 end
 
-RSpec.configure { |config| config.include CreatorHelpers }
+RSpec.configure do |config|
+  config.include CreatorHelpers
+  # Turns are still taken, and nobody waits for them.
+  config.before { allow_any_instance_of(Pace).to receive(:pause) } # rubocop:disable RSpec/AnyInstance
+end
 
 # A YouTube of a few channels, for discovery to look around.
 module FakeYoutube
@@ -81,7 +83,6 @@ module FakeYoutube
 
   # `searched` answers every video search; `tabs` is { channel id => [entries] }.
   def stub_youtube(searched: [], channels: [], tabs: {})
-    allow_any_instance_of(Creators::Discovery).to receive(:sleep) # rubocop:disable RSpec/AnyInstance
     allow(Youtube::YtDlp).to receive(:json) do |url, *|
       if url.include?("/results?") then { "entries" => url.include?("EgIQAg") ? channels : searched }
       elsif (id = url[%r{channel/([^/]+)/videos}, 1]) then { "_type" => "playlist", "channel_id" => id, "channel" => nil, "entries" => tabs.fetch(id, []) }

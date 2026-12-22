@@ -30,13 +30,13 @@ module Api
 
       private
 
-      # Another name, channel or account changes what's theirs. The next
-      # scan sees to it when they aren't automatic.
+      # Another name, channel or account changes what's theirs. So the
+      # next automatic scan is now; without them, it's whenever one's asked for.
       sig { params(fact: CreatorFact).void }
       def look_again(fact)
         case kind = fact.kind_enum
         when CreatorFact::Kind::Alias, CreatorFact::Kind::Channel, CreatorFact::Kind::Link
-          DiscoverCreatorJob.perform_later(creator.id) if creator.discovered_at && Creators::Scan.automatic?
+          creator.update!(scan_next_at: Time.current) if creator.discovered_at
         when CreatorFact::Kind::Detail, CreatorFact::Kind::Article then nil
         else T.absurd(kind)
         end

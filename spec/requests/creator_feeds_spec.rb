@@ -136,15 +136,17 @@ RSpec.describe "A creator's videos to watch", type: :request do
         allow(discovery).to receive(:call) do
           who.channels.create!(household: household, youtube_id: "UC#{who.channels.count}", title: "Clips #{who.channels.count}", role: "clips", rule: "ask")
           who.channels.create!(household: household, youtube_id: "UCguest#{who.channels.count}", title: "A guest spot", role: "guest", rule: "ask")
-          who.update!(discovered_at: Time.current)
+          who.update!(discovered_at: Time.current, scan_asked_at: nil)
         end
       end
     end
     admin
     member
-    DiscoverCreatorJob.perform_now(creator.id, by_hand: true)
+    creator.update!(identified_at: Time.current, scan_asked_at: Time.current)
+    WatchCreatorsJob.perform_now
     expect(Notification.count).to eq(0)
-    DiscoverCreatorJob.perform_now(creator.id, by_hand: true)
+    creator.update!(identified_at: Time.current, scan_asked_at: Time.current)
+    WatchCreatorsJob.perform_now
     expect(Notification.sole).to have_attributes(user: admin, title: "A new channel for Northernlion: Clips 2", path: "/creator/#{creator.id}?tab=channels")
   end
 end

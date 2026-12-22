@@ -17,7 +17,7 @@ function fact(over: Partial<CreatorFact>): CreatorFact {
 const creator: Creator = {
   id: "c1", name: "Northernlion", real_name: "Ryan Letourneau", avatar: null, banner: null, identified_at: "2026-12-22T00:00:00Z",
   bio: "A Canadian streamer.", bio_source_url: "https://en.wikipedia.org/wiki/Northernlion", wikidata_id: "Q110665353", locked_fields: [], identify_error: null, disk: { used: 0, limit: 107_374_182_400, coming: 0, waiting: 0, folder: true }, disk_budget_gb: 100, get_shorts: false,
-  discovered_at: "2026-12-22T00:10:00Z", discover_error: null, scanning: false, scans_automatically: false, around: { people: [{ name: "hcjustin", url: "https://www.twitch.tv/hcjustin", videos: 27 }], topics: [] },
+  discovered_at: "2026-12-22T00:10:00Z", discover_error: null, scanning: false, held_until: null, scans_automatically: false, around: { people: [{ name: "hcjustin", url: "https://www.twitch.tv/hcjustin", videos: 27 }], topics: [] },
   glance: { subscribers: 1_400_000, channels: 1, videos: 1, streams: 0, library: 0, downloaded: 0, aside: 0, unjudged: 1, new: 1, timeline: { clips: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 3] } },
   facts: {
     alias: [], detail: [], article: [], channel: [fact({ id: "ch", value: "Northernlion", handle: "@Northernlion" })],
@@ -58,7 +58,7 @@ const watchable: CreatorFeedVideo = {
 
 const youtube: YoutubeStatus = {
   yt_dlp_version: "2026.12.20", libraries: [], tracked: [], downloads: { queued: 0, downloading: 0, done: 0, failed: 0, skipped: 0, removed: 0 }, end_screen: true,
-  creators: { automatic: false, count: 0, scanning: 0, last_scanned_at: null },
+  creators: { automatic: false, count: 0, scanning: 0, last_scanned_at: null, held_until: null },
 };
 
 function answer(path: string) {
@@ -132,7 +132,7 @@ describe("Creators", () => {
   });
 
   it("scans everyone when asked, once, and by itself only when switched on", async () => {
-    const status = { ...youtube, creators: { automatic: false, count: 2, scanning: 0, last_scanned_at: null } };
+    const status = { ...youtube, creators: { automatic: false, count: 2, scanning: 0, last_scanned_at: null, held_until: null } };
     vi.spyOn(api, "get").mockImplementation((path: string) => Promise.resolve(path === "/youtube" ? status : answer(path)) as Promise<never>);
     const post = vi.spyOn(api, "post").mockResolvedValue({ ...status.creators, scanning: 2 } as never);
     const patch = vi.spyOn(api, "patch").mockResolvedValue({ ...status, creators: { ...status.creators, automatic: true } } as never);
@@ -160,6 +160,13 @@ describe("Creators", () => {
     expect(await screen.findByText(/Searching YouTube for them/)).toBeInTheDocument();
     expect(post).toHaveBeenCalledWith("/creators/c1/discover");
     expect(screen.getByRole("button", { name: "Scanning…" })).toBeDisabled();
+  });
+
+  it("says when YouTube asked it to slow down, and that the scan goes on", async () => {
+    const who: Creator = { ...creator, scanning: true, held_until: new Date(Date.now() + 3_600_000).toISOString() };
+    vi.spyOn(api, "get").mockImplementation((path: string) => Promise.resolve(path === "/creators/c1" ? who : answer(path)) as Promise<never>);
+    show("/creator/c1");
+    expect(await screen.findByText(/asked Stream to slow down, so it waits until .* The scan goes on after that/)).toBeInTheDocument();
   });
 
   it("opens on what there is to watch, where one can be called a bad match", async () => {

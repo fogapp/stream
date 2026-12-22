@@ -17,7 +17,7 @@ Stream then looks them up, which takes about half a minute. Their page shows who
 channels, links to everywhere else they are, and articles about them.
 
 Then choose **Scan now** on their page to search YouTube for them. The first
-time takes a few minutes, and what's found shows up as it's found: their
+time can take half an hour, and what's found shows up as it's found: their
 channels, clip channels, guest appearances and whole streams.
 
 - **Watch** is what's in your library already, and what everyone else
@@ -46,11 +46,17 @@ can turn away an address that asks too often, which would stop your other
 YouTube downloads too.
 
 To have it done for you, turn on **Scan automatically** in
-[Settings › YouTube](/settings?tab=youtube). Stream then checks each
-creator's channels every hour, searches YouTube once a day, and looks up who
-they are again once a month. Turn it off at any time: a scan that's already
+[Settings › YouTube](/settings?tab=youtube). Stream then checks each channel
+about as often as it posts, from hourly to once a week, searches YouTube
+between once a day and once a week, and looks up who they are again once a
+month. Turn it off at any time: a scan that's already
 running finishes, and downloads you've asked for still come. Channels you
 follow yourself are checked either way.
+
+Either way, Stream asks a little at a time, however many creators you have.
+If YouTube asks it to slow down, scans, checks and downloads all wait, for an
+hour the first time, and carry on by themselves. The creator's page and
+Settings say until when, and so does Activity.
 
 A correction to someone's names or channels counts from the next scan.
 

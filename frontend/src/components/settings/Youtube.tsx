@@ -172,11 +172,11 @@ function CreatorsCard({ status }: { status: YoutubeStatus }) {
   });
   return (
     <Card>
-      <CardHeader title="Creators" description="Finding the people you've added takes many searches, and YouTube can turn away an address that asks too often." />
+      <CardHeader title="Creators" description="Finding the people you've added takes many searches, and YouTube can turn away an address that asks too often. Stream spreads them out, and stops for a while if it's asked to." />
       <CardBody className="space-y-4">
         <Toggle
           label="Scan automatically"
-          hint="Each creator's channels every hour, and all of YouTube once a day. Off, Stream only scans when you choose Scan now. Downloads you've asked for still come."
+          hint="Each channel about as often as it posts, and all of YouTube between once a day and once a week. Off, Stream only scans when you choose Scan now. Downloads you've asked for still come."
           checked={status.creators.automatic}
           disabled={toggle.isPending}
           onChange={(enabled) => toggle.mutate(enabled)}

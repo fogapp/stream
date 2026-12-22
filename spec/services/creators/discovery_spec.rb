@@ -74,11 +74,12 @@ RSpec.describe Creators::Discovery do
     expect(a_request(:get, /channel_id=#{FakeYoutube::FAN}/)).not_to have_been_made
   end
 
-  it "checks the known channels' feeds each hour, and lists one only when it has something new" do
+  it "checks the known channels' feeds when they're due, and lists one only when it has something new" do
     described_class.new(creator).call
     listings = lambda do
       RSpec::Mocks.space.proxy_for(Youtube::YtDlp).reset
       stub_youtube(tabs: { FakeYoutube::FAN => [ { "id" => "fan00000004", "title" => "new bit", "duration" => 200 } ] })
+      creator.channels.update_all(check_next_at: 1.minute.ago)
       described_class.new(creator.reload).check
     end
     listings.call

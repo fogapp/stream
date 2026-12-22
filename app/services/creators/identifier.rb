@@ -31,8 +31,8 @@ module Creators
       fandom\.com|wikipedia\.org|wikidata\.org|spotify\.com|apple\.com|amazon\.[a-z.]+|pinterest\.[a-z.]+|discord\.\w+|last\.fm|linkedin\.com|patreon\.com|threads\.net|
       threads\.com|bsky\.app|imdb\.com|quora\.com|linktr\.ee)\z/x
 
-    # Between questions to Wikidata, which asks its readers not to hurry.
-    PAUSE = 1.5
+    # In the order they're asked, each needing what's before it.
+    SOURCES = %w[wikidata youtube names web].freeze
     # What sort of person the web should be talking about, when the name
     # alone could be anybody's.
     ONLINE = /\b(?:you\s?tube(?:r|rs)?|twitch|streamers?|streaming|content creators?|podcast(?:er)?|vlogger)\b/i
@@ -48,17 +48,32 @@ module Creators
       @problems = T.let([], T::Array[String])
     end
 
-    sig { void }
+    # When to call again for what couldn't be asked yet; nil when it's all
+    # been asked. The rest of the page doesn't wait for it.
+    sig { returns(T.nilable(ActiveSupport::TimeWithZone)) }
     def call
-      from_wikidata
-      from_youtube
-      count_namesakes
-      from_web
-      @creator.update!(identified_at: Time.current, identify_error: @problems.uniq.join(" ").truncate(250).presence)
+      asked = @creator.identify_left.presence || SOURCES
+      waits = asked.filter_map { |source| ask(source)&.then { |at| [ source, at ] } }.to_h
+      @creator.update!(identified_at: Time.current, identify_left: waits.keys, identify_error: @problems.uniq.join(" ").truncate(250).presence)
       SyncArtworkJob.perform_later("Creator", @creator.id)
+      waits.values.min
     end
 
     private
+
+    # When to ask it again, if it has to be left alone for now.
+    sig { params(source: String).returns(T.nilable(ActiveSupport::TimeWithZone)) }
+    def ask(source)
+      case source
+      when "wikidata" then from_wikidata
+      when "youtube" then from_youtube
+      when "names" then count_namesakes
+      when "web" then from_web
+      end
+      nil
+    rescue Pace::Wait => e
+      e.at
+    end
 
     # A source that fails says so on the page and leaves the rest to go on.
     sig { params(who: String, block: T.proc.void).void }
@@ -220,8 +235,7 @@ module Creators
     def count_namesakes
       waiting = @creator.facts.reload.select { |fact| fact.kind_enum == CreatorFact::Kind::Alias && !fact.hidden && !fact.data.key?("namesakes") }
       attempt("Wikidata") do
-        waiting.each_with_index do |fact, index|
-          sleep(PAUSE) if index.positive?
+        waiting.each do |fact|
           fact.update!(data: fact.data.merge("namesakes" => [ @wikidata.namesakes(fact.value), 1 ].max))
         end
       end
