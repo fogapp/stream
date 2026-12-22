@@ -8,7 +8,8 @@
 default: &default
   adapter: postgresql
   encoding: unicode
-  pool: <%= ENV.fetch("RAILS_MAX_THREADS") { 8 }.to_i + 3 %>
+  # bin/jobs sets DB_POOL: every Solid Queue thread shares its one process.
+  pool: <%= ENV.fetch("DB_POOL") { ENV.fetch("RAILS_MAX_THREADS") { 8 }.to_i + 3 } %>
 
 development:
   primary: &primary_development

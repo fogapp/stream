@@ -116,13 +116,15 @@ module Subtitles
 
     # Of the names in a video's folder, its subtitles: "Heat (1995).srt",
     # "Heat (1995).en.forced.srt".
+    #
+    # A name with a subtitle's extension is the video's exactly when it
+    # starts "<stem>.", so that's asked first: a scan asks this of every
+    # video against every subtitle in its folder, and building strings for
+    # each pair was half of everything a scan allocated (2026-12-19).
     sig { params(video_path: String, names: T::Array[String]).returns(T::Array[String]) }
     def self.sidecar_names(video_path, names)
-      stem = File.basename(video_path, ".*")
-      names.select do |name|
-        base = File.basename(name, ".*")
-        SIDECAR_EXTENSIONS.key?(File.extname(name).downcase) && (base == stem || base.start_with?("#{stem}."))
-      end.sort
+      prefix = "#{File.basename(video_path, '.*')}."
+      names.select { |name| name.start_with?(prefix) && SIDECAR_EXTENSIONS.key?(File.extname(name).downcase) }.sort
     end
 
     # One listing of the folder, stored for next time.

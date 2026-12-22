@@ -2,8 +2,9 @@
 # frozen_string_literal: true
 
 module Libraries
-  # Walks a folder on a share, one lstat an entry (a folder's entries a few
-  # at a time), telling what's gone from what couldn't be read. Find can't: it skips anything it can't list or
+  # Walks a folder on a share, one lstat an entry and one listing a folder
+  # (a folder's entries a few at a time, each subfolder listed by the same
+  # lookup that found it), telling what's gone from what couldn't be read. Find can't: it skips anything it can't list or
   # stat, so a folder that timed out reads exactly like an empty one, and
   # the Scanner would call everything under it missing.
   #
@@ -36,12 +37,22 @@ module Libraries
       @ignore = ignore
       @unread = T.let([], T::Array[String])
       @vanished = T.let(false, T::Boolean)
+      @on_folder = T.let(nil, T.nilable(T.proc.params(dir: String).void))
     end
 
     # Each file under the root, in path order. Not being able to read the
     # root itself raises: there's nothing to go on.
-    sig { params(block: T.proc.params(path: String, info: File::Stat).void).void }
-    def each_file(&block)
+    #
+    # on_folder is told each folder that was listed, once every entry
+    # directly in it has been yielded (or noted unread), so a caller can
+    # finish with a folder's files without holding the whole walk's: a
+    # folder is told after its subfolders, and the root last of all.
+    sig do
+      params(on_folder: T.nilable(T.proc.params(dir: String).void),
+        block: T.proc.params(path: String, info: File::Stat).void).void
+    end
+    def each_file(on_folder: nil, &block)
+      @on_folder = on_folder
       visit(@root, Dir.children(@root).sort, &block) if File.lstat(@root).directory?
     end
 
@@ -56,15 +67,16 @@ module Libraries
     def visit(dir, names, &block)
       paths = names.reject { |name| @ignore.call(name) }.map { |name| File.join(dir, name) }
       looked = Parallel.map(paths) { |path| look(path) }
-      paths.zip(looked).each do |path, (info, trouble)|
+      paths.zip(looked).each do |path, (info, trouble, children)|
         next if noted?(path, trouble) || info.nil?
 
         if !info.directory?
           yield path, info
-        elsif !@skip.call(File.basename(path)) && (children = listing(path))
+        elsif children
           visit(path, children, &block)
         end
       end
+      @on_folder&.call(dir)
     end
 
     # What a look found wrong, kept by the walking thread: lookups run a few
@@ -79,26 +91,23 @@ module Libraries
       true
     end
 
-    sig { params(dir: String).returns(T.nilable(T::Array[String])) }
-    def listing(dir)
-      Dir.children(dir).sort
-    rescue *GONE
-      @vanished = true
-      nil
-    rescue SystemCallError
-      @unread << dir
-      nil
-    end
-
-    # The entry's stat (a link's, through it), or why there isn't one.
-    sig { params(path: String).returns([ T.nilable(File::Stat), T.nilable(Symbol) ]) }
+    # The entry's stat (a link's, through it), or why there isn't one; and,
+    # for a folder to go into, what's in it. Listed here, with the lookups a
+    # few at a time, not by the walking thread one folder after another:
+    # those listings were most of a scan's time (Glass, 2026-12-13: p95
+    # 1.1 min, 58% of it in Dir.open and Dir.children). A folder that can't
+    # be listed is unread (or gone) like an entry that can't be looked up.
+    sig { params(path: String).returns([ T.nilable(File::Stat), T.nilable(Symbol), T.nilable(T::Array[String]) ]) }
     def look(path)
       info = File.lstat(path)
-      [ info.symlink? ? through_link(path) : info, nil ]
+      return [ through_link(path), nil, nil ] if info.symlink?
+      return [ info, nil, nil ] if !info.directory? || @skip.call(File.basename(path))
+
+      [ info, nil, Dir.children(path).sort ]
     rescue *GONE
-      [ nil, :gone ]
+      [ nil, :gone, nil ]
     rescue SystemCallError
-      [ nil, :unread ]
+      [ nil, :unread, nil ]
     end
 
     sig { params(path: String).returns(T.nilable(File::Stat)) }

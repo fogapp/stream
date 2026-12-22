@@ -9,7 +9,7 @@ class SyncArtworkJob < ApplicationJob
   OWNERS = T.let({
     "Movie" => Movie, "Show" => Show, "Season" => Season, "Episode" => Episode, "Person" => Person, "Extra" => Extra,
     "Collection" => Collection, "CollectionPart" => CollectionPart, "Channel" => Channel, "Video" => Video,
-    "Clip" => Clip, "HomePerson" => HomePerson
+    "Clip" => Clip, "HomePerson" => HomePerson, "Creator" => Creator
   }.freeze, T::Hash[String, T.class_of(ApplicationRecord)])
 
   queue_as :artwork
@@ -22,6 +22,7 @@ class SyncArtworkJob < ApplicationJob
     # An extra has no provider pictures: a frame is its picture.
     return Artworks::FrameGrab.new(owner).call if owner.is_a?(Extra) || owner.is_a?(Clip)
     return Artworks::ImmichFaces.sync(owner) if owner.is_a?(HomePerson)
+    return Artworks::YoutubeImages.sync(owner) if owner.is_a?(Creator)
     # Channels and videos are pictured by what sits beside them, then by
     # YouTube's own pictures, and a video with neither by a frame.
     if owner.is_a?(Channel) || owner.is_a?(Video)

@@ -4,6 +4,18 @@
 # worker has no page to load, so its idle ones close after a minute.
 ENV["DB_IDLE_TIMEOUT"] ||= "60"
 
+# One process, not five: the supervisor runs both workers, the dispatcher
+# and the scheduler as threads of its own (Solid Queue's async mode) rather
+# than forking each with a whole copy of the app (config/queue.yml).
+ENV["SOLID_QUEUE_SUPERVISOR_MODE"] ||= "async"
+# So one pool serves all of them: ten job threads, two pollers, the
+# dispatcher, the scheduler and five heartbeats at once at most. Only what's
+# used is opened, and closed again after a minute idle.
+ENV["DB_POOL"] ||= "25"
+# Jobs wait on ffmpeg, the share and upstream APIs, not on Ruby: YJIT's
+# compiled code would cost more memory than it saves time (config/application.rb).
+ENV["WITHOUT_YJIT"] ||= "1"
+
 require_relative "../config/environment"
 require "solid_queue/cli"
 

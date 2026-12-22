@@ -56,6 +56,28 @@ RSpec.describe "Integration settings", type: :request do
     end
   end
 
+  describe "Web search" do
+    it "saves SearXNG's address and tests it, saying what to turn on when it refuses" do
+      post "/api/v1/web_search_setting/test", headers: headers
+      expect(json["ok"]).to be(false)
+
+      patch "/api/v1/web_search_setting", params: { web_search_setting: { url: "http://searxng.lan:8080/" } }, headers: headers, as: :json
+      expect(json).to include("configured" => true, "url" => "http://searxng.lan:8080", "enabled" => true)
+
+      search = stub_request(:get, "http://searxng.lan:8080/search").with(query: { q: "youtube", format: "json" })
+      search.to_return(status: 200, body: { results: [ { title: "YouTube", url: "https://www.youtube.com/" } ] }.to_json)
+      post "/api/v1/web_search_setting/test", headers: headers
+      expect(json).to eq("ok" => true, "message" => "SearXNG answered")
+
+      search.to_return(status: 403, body: "Forbidden")
+      post "/api/v1/web_search_setting/test", headers: headers
+      expect(json).to include("ok" => false, "message" => a_string_including("JSON format"))
+
+      delete "/api/v1/web_search_setting", headers: headers
+      expect(json).to eq("configured" => false)
+    end
+  end
+
   describe "OpenSubtitles" do
     let(:api) { "https://api.opensubtitles.com/api/v1" }
 

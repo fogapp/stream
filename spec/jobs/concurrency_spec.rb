@@ -8,8 +8,8 @@ require "rails_helper"
 # until it has one — or, if all it does is enqueue others, until it's added
 # to FAN_OUT.
 RSpec.describe "Job concurrency" do
-  FAN_OUT = [ CaptureLiveStillsJob, DetectLibraryChangesJob, FetchTrailersJob, FollowGamesJob, IdentifyVideosJob, ImmichSyncsJob, PollChannelsJob, PrepareAiringsJob,
-              RefreshSponsorSegmentsJob, ScheduleStationsJob ].freeze
+  FAN_OUT = [ CaptureLiveStillsJob, DetectLibraryChangesJob, FetchTrailersJob, FollowGamesJob, IdentifyCreatorsJob, IdentifyVideosJob, ImmichSyncsJob, PollChannelsJob,
+              PrepareAiringsJob, RefreshSponsorSegmentsJob, ScheduleStationsJob, WatchCreatorsJob ].freeze
 
   # Every job in app/jobs — not the ones other specs define for themselves.
   def jobs

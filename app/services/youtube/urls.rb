@@ -20,6 +20,15 @@ module Youtube
       end
     end
 
+    # What a search lists; the value is YouTube's own code for that filter.
+    class SearchFor < T::Enum
+      enums do
+        Channels = new("EgIQAg==")
+        Videos = new("EgIQAQ==")
+        NewestVideos = new("CAISAhAB")
+      end
+    end
+
     class Parsed < T::Struct
       const :kind, Kind
       const :id, String
@@ -90,6 +99,14 @@ module Youtube
       raise Invalid, "That video link has no video id" unless id.match?(VIDEO_ID)
 
       "https://www.youtube.com/watch?v=#{id}"
+    end
+
+    # YouTube's search page for some words: they're only ever its query.
+    sig { params(query: String, what: SearchFor).returns(String) }
+    def self.search_url(query, what)
+      raise Invalid, "Nothing to search for" if query.strip.empty?
+
+      "https://www.youtube.com/results?#{URI.encode_www_form(search_query: query.strip.first(200), sp: what.serialize)}"
     end
 
     # A live stream to relay (PROPOSAL §7.8): a video's link, or a channel's,

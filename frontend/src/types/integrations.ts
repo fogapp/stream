@@ -83,6 +83,9 @@ export type ImmichSettings =
       last_sync_counts: Record<string, number>;
     } & Testable);
 
+/** The household's SearXNG, which creators are looked up with. */
+export type WebSearchSettings = { configured: false } | ({ configured: true; url: string; enabled: boolean } & Testable);
+
 export type WhisperSettings =
   | { configured: false }
   | ({

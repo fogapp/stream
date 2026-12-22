@@ -31,6 +31,9 @@ class AnalysisRun < ApplicationRecord
       # A hand-placed video's details asked of YouTube once it's identified
       # (Youtube::Hydrator).
       YoutubeDetails = new("youtube_details")
+      # A whole video's, to tell two channels' cuts of one moment
+      # (Creators::Sound).
+      SoundPrint = new("sound_print")
     end
   end
 

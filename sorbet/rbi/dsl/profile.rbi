@@ -440,6 +440,20 @@ class Profile
     sig { params(args: T.untyped, blk: T.untyped).returns(::TraktAccount) }
     def create_trakt_account!(*args, &blk); end
 
+    sig { returns(T::Array[T.untyped]) }
+    def creator_follow_ids; end
+
+    sig { params(ids: T::Array[T.untyped]).returns(T::Array[T.untyped]) }
+    def creator_follow_ids=(ids); end
+
+    # This method is created by ActiveRecord on the `Profile` class because it declared `has_many :creator_follows`.
+    # 🔗 [Rails guide for `has_many` association](https://guides.rubyonrails.org/association_basics.html#the-has-many-association)
+    sig { returns(::CreatorFollow::PrivateCollectionProxy) }
+    def creator_follows; end
+
+    sig { params(value: T::Enumerable[::CreatorFollow]).void }
+    def creator_follows=(value); end
+
     sig { returns(T.nilable(::Household)) }
     def household; end
 

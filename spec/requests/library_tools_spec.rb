@@ -34,8 +34,9 @@ RSpec.describe "Library tools", type: :request do
         "trickplay" => AnalyzeMediaFileJob, "loudness" => AnalyzeMediaFileJob, "subtitle_fetch" => FetchSubtitlesJob,
         "transcript" => BuildTranscriptJob, "markers" => DetectMarkersJob, "subtitles" => AnalyzeMediaFileJob
       }
-      # Optimize has its own spec; YouTube details is a video's (video_identity_spec).
-      expect(jobs.keys + %w[optimize youtube_details]).to match_array(AnalysisRun::Step.values.map(&:serialize))
+      # Optimize has its own spec; YouTube details is a video's (video_identity_spec),
+      # and so is its sound (moments_spec).
+      expect(jobs.keys + %w[optimize youtube_details sound_print]).to match_array(AnalysisRun::Step.values.map(&:serialize))
 
       jobs.each do |step, job|
         clear_enqueued_jobs # three steps share the one read's job

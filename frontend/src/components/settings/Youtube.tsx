@@ -5,6 +5,7 @@ import { api } from "@/api/client";
 import { keys } from "@/lib/queryKeys";
 import { relativeTime } from "@/lib/time";
 import { useFormMutation } from "@/hooks/useFormMutation";
+import { ScanCreators } from "@/components/creators/ScanCreators";
 import { Button } from "@/components/ui/Button";
 import { Card, CardBody, CardHeader } from "@/components/ui/Card";
 import { FormError, FormFooter } from "@/components/ui/Form";
@@ -27,6 +28,7 @@ export function Youtube() {
           <ToolCard status={data} />
           <SponsorBlockCard status={data} />
           <EndScreenCard status={data} />
+          <CreatorsCard status={data} />
           <FollowingCard status={data} />
         </div>
       )}
@@ -154,6 +156,32 @@ function EndScreenCard({ status }: { status: YoutubeStatus }) {
           disabled={toggle.isPending}
           onChange={(enabled) => toggle.mutate(enabled)}
         />
+      </CardBody>
+    </Card>
+  );
+}
+
+function CreatorsCard({ status }: { status: YoutubeStatus }) {
+  const queryClient = useQueryClient();
+  const toggle = useMutation({
+    mutationFn: (enabled: boolean) => api.patch<YoutubeStatus>("/youtube/creators", { enabled }),
+    onSuccess: (data) => {
+      queryClient.setQueryData(keys.youtube.status(), data);
+      void queryClient.invalidateQueries({ queryKey: keys.creators.all });
+    },
+  });
+  return (
+    <Card>
+      <CardHeader title="Creators" description="Finding the people you've added takes many searches, and YouTube can turn away an address that asks too often." />
+      <CardBody className="space-y-4">
+        <Toggle
+          label="Scan automatically"
+          hint="Each creator's channels every hour, and all of YouTube once a day. Off, Stream only scans when you choose Scan now. Downloads you've asked for still come."
+          checked={status.creators.automatic}
+          disabled={toggle.isPending}
+          onChange={(enabled) => toggle.mutate(enabled)}
+        />
+        <ScanCreators />
       </CardBody>
     </Card>
   );

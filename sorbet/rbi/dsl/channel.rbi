@@ -977,6 +977,51 @@ class Channel
     sig { void }
     def folder_will_change!; end
 
+    sig { returns(T::Boolean) }
+    def for_creator; end
+
+    sig { params(value: T::Boolean).returns(T::Boolean) }
+    def for_creator=(value); end
+
+    sig { returns(T::Boolean) }
+    def for_creator?; end
+
+    sig { returns(T.nilable(T::Boolean)) }
+    def for_creator_before_last_save; end
+
+    sig { returns(T.untyped) }
+    def for_creator_before_type_cast; end
+
+    sig { returns(T::Boolean) }
+    def for_creator_came_from_user?; end
+
+    sig { returns(T.nilable([T::Boolean, T::Boolean])) }
+    def for_creator_change; end
+
+    sig { returns(T.nilable([T::Boolean, T::Boolean])) }
+    def for_creator_change_to_be_saved; end
+
+    sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
+    def for_creator_changed?(from: T.unsafe(nil), to: T.unsafe(nil)); end
+
+    sig { returns(T.nilable(T::Boolean)) }
+    def for_creator_in_database; end
+
+    sig { returns(T.nilable([T::Boolean, T::Boolean])) }
+    def for_creator_previous_change; end
+
+    sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
+    def for_creator_previously_changed?(from: T.unsafe(nil), to: T.unsafe(nil)); end
+
+    sig { returns(T.nilable(T::Boolean)) }
+    def for_creator_previously_was; end
+
+    sig { returns(T.nilable(T::Boolean)) }
+    def for_creator_was; end
+
+    sig { void }
+    def for_creator_will_change!; end
+
     sig { returns(T.nilable(::String)) }
     def handle; end
 
@@ -1497,6 +1542,9 @@ class Channel
     def restore_folder!; end
 
     sig { void }
+    def restore_for_creator!; end
+
+    sig { void }
     def restore_handle!; end
 
     sig { void }
@@ -1603,6 +1651,12 @@ class Channel
 
     sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
     def saved_change_to_folder?(from: T.unsafe(nil), to: T.unsafe(nil)); end
+
+    sig { returns(T.nilable([T::Boolean, T::Boolean])) }
+    def saved_change_to_for_creator; end
+
+    sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
+    def saved_change_to_for_creator?(from: T.unsafe(nil), to: T.unsafe(nil)); end
 
     sig { returns(T.nilable([T.nilable(::String), T.nilable(::String)])) }
     def saved_change_to_handle; end
@@ -2107,6 +2161,9 @@ class Channel
 
     sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
     def will_save_change_to_folder?(from: T.unsafe(nil), to: T.unsafe(nil)); end
+
+    sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
+    def will_save_change_to_for_creator?(from: T.unsafe(nil), to: T.unsafe(nil)); end
 
     sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
     def will_save_change_to_handle?(from: T.unsafe(nil), to: T.unsafe(nil)); end

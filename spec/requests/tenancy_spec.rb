@@ -38,6 +38,7 @@ RSpec.describe "Tenancy", type: :request do
     DELETE /api/v1/artwork_choices/reset
     DELETE /api/v1/collections/:id
     DELETE /api/v1/collections/:id/items
+    DELETE /api/v1/creators/:id
     DELETE /api/v1/immich_setting
     DELETE /api/v1/libraries/:id
     DELETE /api/v1/live_streams/:id
@@ -46,18 +47,27 @@ RSpec.describe "Tenancy", type: :request do
     DELETE /api/v1/nba_setting
     DELETE /api/v1/open_subtitles_setting
     DELETE /api/v1/optimized_versions/:id
+    DELETE /api/v1/playback_lessons/:id
     DELETE /api/v1/plex_connection
     DELETE /api/v1/profiles/:id
     DELETE /api/v1/stations/:id
     DELETE /api/v1/tmdb_setting
     DELETE /api/v1/trakt_setting
     DELETE /api/v1/transcode_nodes/:id
+    DELETE /api/v1/web_search_setting
     DELETE /api/v1/whisper_setting
     GET /api/v1/app_connections
     GET /api/v1/arr_webhook
     GET /api/v1/artwork_choices
     GET /api/v1/background_jobs
     GET /api/v1/channels/:channel_id/tracking
+    GET /api/v1/creators
+    GET /api/v1/creators/:creator_id/channels
+    GET /api/v1/creators/:creator_id/estimate
+    GET /api/v1/creators/:creator_id/verdicts
+    GET /api/v1/creators/:creator_id/verdicts/preview
+    GET /api/v1/creators/:creator_id/videos
+    GET /api/v1/creators/:id
     GET /api/v1/immich_setting
     GET /api/v1/libraries/fog_suggestions
     GET /api/v1/mlb_setting
@@ -67,12 +77,11 @@ RSpec.describe "Tenancy", type: :request do
     GET /api/v1/optimized_versions/status
     GET /api/v1/playback_decisions
     GET /api/v1/playback_decisions/:id
-    GET /api/v1/playback_lessons
-    DELETE /api/v1/playback_lessons/:id
     GET /api/v1/playback_decisions/facets
     GET /api/v1/playback_decisions/health
     GET /api/v1/playback_decisions/summary
     GET /api/v1/playback_decisions/transcode_report
+    GET /api/v1/playback_lessons
     GET /api/v1/plex_connection
     GET /api/v1/plex_imports
     GET /api/v1/profile_tags
@@ -86,12 +95,18 @@ RSpec.describe "Tenancy", type: :request do
     GET /api/v1/stats/summary
     GET /api/v1/trakt_setting
     GET /api/v1/transcode_nodes
+    GET /api/v1/web_search_setting
     GET /api/v1/whisper_setting
     GET /api/v1/youtube
     PATCH /api/v1/app_setting
     PATCH /api/v1/channels/:channel_id/tracking
     PATCH /api/v1/channels/:channel_id/tracking/downloads/:download_id
     PATCH /api/v1/collections/:id
+    PATCH /api/v1/creators/:creator_id/channels
+    PATCH /api/v1/creators/:creator_id/channels/preferred
+    PATCH /api/v1/creators/:creator_id/facts/:id
+    PATCH /api/v1/creators/:creator_id/videos
+    PATCH /api/v1/creators/:id
     PATCH /api/v1/immich_setting
     PATCH /api/v1/libraries/:id
     PATCH /api/v1/live_streams/:id
@@ -106,10 +121,12 @@ RSpec.describe "Tenancy", type: :request do
     PATCH /api/v1/tmdb_setting
     PATCH /api/v1/trakt_setting
     PATCH /api/v1/transcode_nodes/:id
+    PATCH /api/v1/web_search_setting
     PATCH /api/v1/whisper_setting
     PATCH /api/v1/youtube
-    PATCH /api/v1/youtube/sponsorblock
+    PATCH /api/v1/youtube/creators
     PATCH /api/v1/youtube/end_screen
+    PATCH /api/v1/youtube/sponsorblock
     POST /api/v1/arr_webhook/path_mappings
     POST /api/v1/arr_webhook/regenerate
     POST /api/v1/artwork_choices/upload
@@ -119,6 +136,17 @@ RSpec.describe "Tenancy", type: :request do
     POST /api/v1/channels/:channel_id/tracking/poll
     POST /api/v1/collections
     POST /api/v1/collections/:id/items
+    POST /api/v1/creators
+    POST /api/v1/creators/:creator_id/facts
+    POST /api/v1/creators/:creator_id/picks
+    POST /api/v1/creators/:creator_id/picks/cancel
+    POST /api/v1/creators/:creator_id/verdicts
+    POST /api/v1/creators/:creator_id/verdicts/undo
+    POST /api/v1/creators/:id/discover
+    POST /api/v1/creators/:id/refresh
+    POST /api/v1/creators/:id/seen
+    POST /api/v1/creators/scan
+    POST /api/v1/creators/search
     POST /api/v1/hook/test
     POST /api/v1/immich_setting/sync
     POST /api/v1/immich_setting/test
@@ -151,6 +179,7 @@ RSpec.describe "Tenancy", type: :request do
     POST /api/v1/transcode_nodes
     POST /api/v1/videos/:id/identify
     POST /api/v1/videos/:id/not_on_youtube
+    POST /api/v1/web_search_setting/test
     POST /api/v1/whisper_setting/test
     POST /api/v1/youtube/resolve
     POST /api/v1/youtube/track
@@ -160,6 +189,8 @@ RSpec.describe "Tenancy", type: :request do
     PUT /api/v1/channels/:channel_id/tracking
     PUT /api/v1/collections/:id
     PUT /api/v1/collections/:id/order
+    PUT /api/v1/creators/:creator_id/facts/:id
+    PUT /api/v1/creators/:id
     PUT /api/v1/immich_setting
     PUT /api/v1/libraries/:id
     PUT /api/v1/live_streams/:id
@@ -173,6 +204,7 @@ RSpec.describe "Tenancy", type: :request do
     PUT /api/v1/tmdb_setting
     PUT /api/v1/trakt_setting
     PUT /api/v1/transcode_nodes/:id
+    PUT /api/v1/web_search_setting
     PUT /api/v1/whisper_setting
     PUT /api/v1/youtube
   ROUTES
@@ -229,6 +261,11 @@ RSpec.describe "Tenancy", type: :request do
     live_stream = LiveStream.create!(household: other, library: cameras, name: "#{MARKER} Door", kind: "camera",
       url: "rtsps://192.0.2.1:7441/zanzibartoken?enableSrtp")
 
+    creator = Creator.create!(household: other, name: "#{MARKER} Creator")
+    fact = creator.facts.create!(household: other, kind: "alias", key: "z", value: "#{MARKER} Alias", source: "person")
+    found_on = creator.channels.create!(household: other, youtube_id: "UC#{SecureRandom.alphanumeric(22)}", title: "#{MARKER} Clips", role: "clips")
+    creator.videos.create!(household: other, creator_channel: found_on, youtube_id: SecureRandom.alphanumeric(11), title: "#{MARKER} Clip", role: "clips", score: 1)
+
     playlist = Playlist.create!(household: other, profile: profile, title: "#{MARKER} List")
     PlaylistItem.create!(playlist: playlist, item: movie, position: 1)
     collection = Collection.create!(household: other, title: "#{MARKER} Collection", kind: "manual")
@@ -260,12 +297,14 @@ RSpec.describe "Tenancy", type: :request do
       show: show, episode: episode, channel: channel, video: video, download: download, clip: clip, album: album,
       playlist: playlist, collection: collection, station: station, airing: airing, device: device, session: session,
       offline: offline, version: version, notification: notification, token: token.api_token, credential: credential,
-      mapping: mapping, plex_user: plex_user, trace: trace, node: node, live_stream: live_stream, lesson: lesson }
+      mapping: mapping, plex_user: plex_user, trace: trace, node: node, live_stream: live_stream, lesson: lesson,
+      creator: creator, fact: fact }
   end
 
   def path_param(world, controller, name)
     case [ controller, name ]
     in [ _, "channel_id" ] then world[:channel].id
+    in [ _, "creator_id" ] then world[:creator].id
     in [ _, "download_id" ] then world[:download].id
     in [ _, "season_number" ] then "1"
     in [ _, "trace_id" ] then world[:trace]
@@ -284,7 +323,7 @@ RSpec.describe "Tenancy", type: :request do
 
   ID_OWNERS = {
     "api/v1/airings" => :airing, "api/v1/api_tokens" => :token, "api/v1/channels" => :channel, "api/v1/clips" => :clip,
-    "api/v1/collections" => :collection, "api/v1/episodes" => :episode, "api/v1/libraries" => :library, "api/v1/live_streams" => :live_stream, "api/v1/matches" => :movie,
+    "api/v1/collections" => :collection, "api/v1/creators" => :creator, "api/v1/creator_feeds" => :creator, "api/v1/creator_facts" => :fact, "api/v1/episodes" => :episode, "api/v1/libraries" => :library, "api/v1/live_streams" => :live_stream, "api/v1/matches" => :movie,
     "api/v1/media_files" => :media_file, "api/v1/metadata" => :movie, "api/v1/movies" => :movie,
     "api/v1/notifications" => :notification, "api/v1/offline_downloads" => :offline, "api/v1/optimized_versions" => :version,
     "api/v1/people" => :person, "api/v1/playback_decisions" => :session, "api/v1/playback_lessons" => :lesson, "api/v1/playback_sessions" => :session, "api/v1/playlists" => :playlist,

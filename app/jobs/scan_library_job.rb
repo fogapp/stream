@@ -14,7 +14,7 @@ class ScanLibraryJob < ApplicationJob
 
   queue_as :scan
   limits_concurrency to: 1, key: ->(library_id, _subpath = nil) { "scan_library:#{library_id}" }, duration: 2.hours
-  # A missing root is recorded on the library, not retried: the next hourly
+  # A missing root is recorded on the library, not retried: the next full
   # scan is the retry, and it will say the same thing until someone mounts it.
   discard_on Libraries::Scanner::RootUnavailable
 

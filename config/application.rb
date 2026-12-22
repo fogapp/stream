@@ -27,6 +27,11 @@ module Stream
   class Application < Rails::Application
     # Initialize configuration defaults for originally generated Rails version.
     config.load_defaults 8.1
+    # YJIT where a request waits on Ruby: web. The job runner and the
+    # transcoder spend their time waiting on ffmpeg, the share and upstream
+    # APIs, and each would keep its own compiled code (up to 128 MB) for
+    # little gain, so bin/jobs and bin/transcoder set WITHOUT_YJIT.
+    config.yjit = false if ENV["WITHOUT_YJIT"].present?
 
     # Please, add to the `ignore` list any other `lib` subdirectories that do
     # not contain `.rb` files, or that should not be reloaded or eager loaded.

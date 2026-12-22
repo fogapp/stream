@@ -86,6 +86,9 @@ function searchItems(found: SearchResults): Item[] {
     ...found.channels.map((channel) => ({
       id: `channel-${channel.id}`, group: "Channels", label: channel.title, to: `/channel/${channel.id}`, image: channel.image, round: true,
     })),
+    ...found.creators.map((creator) => ({
+      id: `creator-${creator.id}`, group: "Creators", label: creator.title, to: `/creator/${creator.id}`, image: creator.image, round: true,
+    })),
     ...found.videos.map((video) => ({
       id: `video-${video.id}`, group: "Videos", label: video.title, detail: video.channel?.title, to: `/video/${video.id}`,
       image: video.images.thumb ?? null,

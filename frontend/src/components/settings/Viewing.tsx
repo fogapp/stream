@@ -87,7 +87,7 @@ function NotificationsCard() {
                 <FormError message={save.errorMessage} />
                 <TestResultLine ok={test.result?.ok ?? null} message={test.result?.message ?? null} />
                 <Toggle label="New episodes of shows I'm watching" checked={data.notify_new_episodes} onChange={(on) => save.mutate({ notify_new_episodes: on })} />
-                <Toggle label="New videos from my subscriptions" checked={data.notify_subscriptions} onChange={(on) => save.mutate({ notify_subscriptions: on })} />
+                <Toggle label="New videos from my subscriptions and creators I follow" checked={data.notify_subscriptions} onChange={(on) => save.mutate({ notify_subscriptions: on })} />
               </div>
             ) : (
               <p className="text-sm text-muted">No ntfy server is set up yet — an admin adds it in Settings › General.</p>

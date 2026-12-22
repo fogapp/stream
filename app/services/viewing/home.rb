@@ -27,7 +27,7 @@ module Viewing
     FRESH_FOR = T.let(2.minutes, ActiveSupport::Duration)
     # What this profile has done that Home shows: each table's row count and
     # latest change, so a removal moves it as surely as an addition.
-    STAMPED = T.let(%w[watch_states channel_subscriptions playlists profile_exclusions profile_tags show_preferences ratings].freeze,
+    STAMPED = T.let(%w[watch_states channel_subscriptions creator_follows playlists profile_exclusions profile_tags show_preferences ratings].freeze,
       T::Array[String])
 
     # One episode's file landing: [show id, episode id, season, number, added at].
@@ -152,13 +152,14 @@ module Viewing
       picks = NextUp.for_shows((following + newest.map(&:show)).uniq, @profile)
       next_up = following.filter_map { |show| (pick = picks[show.id]) && pick.started_show ? pick.episode : nil }
       subscribed = subscription_videos
+      followed = creator_videos(except: subscribed)
       pinned = pinned_rows
       because = because_rows
       clips = HomeVideos::Catalog.on_this_day(HomeVideos::Catalog.watchable).order(captured_at: :desc).limit(HUB_SIZE).to_a
       # Everything on the page at once: a title's artwork, progress and
       # length asked for once, not once for each row it's in.
       @cards.prime(continuing + next_up + recent_by_library.values.flatten.grep(Episode) + arrived.map(&:show) + movies +
-        videos_by_library.values.flatten + subscribed + (pinned + because).flat_map(&:items) + clips, states: in_progress)
+        videos_by_library.values.flatten + subscribed + followed + (pinned + because).flat_map(&:items) + clips, states: in_progress)
 
       # Continue watching and Next up, then what's new from YouTube and in
       # the TV libraries, then everything else.
@@ -184,6 +185,8 @@ module Viewing
       hubs.concat(pinned.map { |row| hub(row) })
       hubs << Hub.new(key: "subscriptions", title: "New from your subscriptions", kind: "videos",
         items: subscribed.map { |video| @cards.card(video) })
+      hubs << Hub.new(key: "creators", title: "New from creators you follow", kind: "videos",
+        items: followed.map { |video| @cards.card(video) })
       libraries.select { |library| library.kind_enum == Library::Kind::Movies }.each do |library|
         hubs << Hub.new(key: "recently_added:#{library.id}", title: "Recently added in #{library.name}", kind: "poster",
           items: movies_by_library.fetch(library.id, []).map { |movie| @cards.card(movie) })
@@ -401,6 +404,15 @@ module Viewing
       finished = WatchState.finished(@profile, "Video").select(:playable_id)
       Channels::Catalog.watchable_videos(Video.where(channel_id: channels)).where.not(id: finished)
         .order(Arel.sql("upload_date DESC NULLS LAST, created_at DESC")).limit(HUB_SIZE).includes(:channel).to_a
+    end
+
+    # The same from the creators it follows (PROPOSAL §5.6), on whichever
+    # channels, but not what the row above has already.
+    sig { params(except: T::Array[Video]).returns(T::Array[Video]) }
+    def creator_videos(except:)
+      finished = WatchState.finished(@profile, "Video").select(:playable_id)
+      Creators::Feed.videos(@profile.creator_follows.select(:creator_id)).where.not(id: finished).where.not(id: except.map(&:id))
+        .order(Arel.sql(Creators::Feed::NEWEST)).limit(HUB_SIZE).includes(:channel).to_a
     end
 
     # Shows the profile finished an episode of recently, most recently

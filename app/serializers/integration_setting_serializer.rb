@@ -17,6 +17,13 @@ module IntegrationSettingSerializer
     }
   end
 
+  sig { params(setting: T.nilable(WebSearchSetting)).returns(T::Hash[Symbol, T.untyped]) }
+  def self.web_search_json(setting)
+    return { configured: false } if setting.nil?
+
+    { configured: true, url: setting.url, enabled: setting.enabled, **ConnectionTestSerializer.tested(setting) }
+  end
+
   sig { params(setting: T.nilable(OpenSubtitlesSetting)).returns(T::Hash[Symbol, T.untyped]) }
   def self.open_subtitles_json(setting)
     return { configured: false } if setting.nil?

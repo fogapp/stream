@@ -31,6 +31,8 @@ class Channel < ApplicationRecord
   validates :backfill_since, presence: true, if: :backfill_by_date?
   validates :title_filter, length: { maximum: 500 }
   validate :title_filter_compiles
+  # Followed, it's one of the household's channels like any other.
+  before_validation { self.for_creator = false if tracked }
   before_validation { self.title_filter = title_filter.presence }
 
   # How long one title may take to match: a pattern that backtracks

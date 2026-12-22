@@ -1,9 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
-import { homeHubsQuery } from "@/lib/queries";
+import { creatorFeedsQuery, homeHubsQuery } from "@/lib/queries";
 import { TvCard } from "@/components/tv/TvCard";
 import { TvShell } from "@/components/tv/TvShell";
 import { QueryState } from "@/components/ui/PageState";
 import { clockSkew, onAt } from "@/lib/live";
+import { plural } from "@/lib/format";
 import { useNowGuide } from "@/lib/liveGuide";
 import type { HomeHub } from "@/types";
 
@@ -19,6 +20,7 @@ export function TvHome() {
             {data.hubs.map((hub) => (
               <TvRow key={hub.key} hub={hub} />
             ))}
+            <Creators />
           </div>
         )}
       </QueryState>
@@ -49,6 +51,29 @@ function OnNow() {
             />
           );
         })}
+      </div>
+    </section>
+  );
+}
+
+/** The people there's something to watch of (PROPOSAL §5.6). */
+function Creators() {
+  const creators = useQuery(creatorFeedsQuery());
+  if (!creators.data?.length) return null;
+  return (
+    <section aria-label="Creators" className="space-y-4">
+      <h2 className="px-12 text-2xl font-semibold">Creators</h2>
+      <div className="scrollbar-none flex gap-6 overflow-x-auto px-12 py-3">
+        {creators.data.map((creator) => (
+          <TvCard
+            key={creator.id}
+            wide
+            to={`/tv/creator/${creator.id}`}
+            image={creator.banner ?? creator.avatar}
+            title={creator.name}
+            detail={creator.unwatched_count ? `${creator.unwatched_count} unwatched` : plural(creator.video_count, "video")}
+          />
+        ))}
       </div>
     </section>
   );

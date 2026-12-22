@@ -12,6 +12,9 @@
 # on it, and a restart here only costs a playing session a brief rebuffer.
 # Reports to Glass as its own process, not as another web.
 ENV["GLASS_PROCESS"] ||= "transcoder"
+# Its loops wait on ffmpeg and Postgres, not on Ruby: no YJIT here
+# (config/application.rb).
+ENV["WITHOUT_YJIT"] ||= "1"
 require_relative "../config/environment"
 
 $stdout.sync = true

@@ -50,7 +50,7 @@ describe("CommandPalette, looking further in Hook", () => {
       }
       if (path.startsWith("/hook/search?kind=show")) return [hit({ kind: "show", external_id: "95396", title: "Severance" })];
       if (path.startsWith("/search")) {
-        return { movies: [], shows: [], episodes: [], people: [], collections: [], channels: [], videos: [], said: [], clips: [] };
+        return { movies: [], shows: [], episodes: [], people: [], collections: [], channels: [], creators: [], videos: [], said: [], clips: [] };
       }
       return [];
     });
@@ -112,7 +112,7 @@ describe("CommandPalette, when search fails", () => {
       if (path === "/hook") return { available: false };
       if (path.startsWith("/search")) {
         if (fail) throw new Error("Search is down");
-        return { movies: [], shows: [], episodes: [], people: [], collections: [], channels: [], videos: [], said: [], clips: [] };
+        return { movies: [], shows: [], episodes: [], people: [], collections: [], channels: [], creators: [], videos: [], said: [], clips: [] };
       }
       return [];
     });
@@ -148,7 +148,7 @@ describe("CommandPalette, going somewhere", () => {
 
   it("offers the sidebar's destinations, in its order, after Home and the libraries", async () => {
     expect(await goTo()).toEqual([
-      "Home", "Movies", "Grid", "Baseball", "Subscriptions", "Collections", "Playlists", "Needs match", "Activity", "Notifications", "Settings",
+      "Home", "Movies", "Grid", "Baseball", "Subscriptions", "Creators", "Collections", "Playlists", "Needs match", "Activity", "Notifications", "Settings",
     ]);
   });
 
@@ -161,7 +161,7 @@ describe("CommandPalette, going somewhere", () => {
 
   it("keeps the running from a kid profile", async () => {
     Object.assign(who, { role: "admin", kind: "kid" });
-    expect(await goTo()).toEqual(["Home", "Movies", "Grid", "Baseball", "Subscriptions", "Collections", "Playlists", "Notifications"]);
+    expect(await goTo()).toEqual(["Home", "Movies", "Grid", "Baseball", "Subscriptions", "Creators", "Collections", "Playlists", "Notifications"]);
   });
 });
 
@@ -174,7 +174,7 @@ describe("CommandPalette, with the server's rows", () => {
       if (path === "/hook") return { available: true };
       if (path.startsWith("/search")) {
         return {
-          movies: [{ id: "m1", title: "Heat", year: 1995, images: {} }], shows: [], episodes: [], people: [], collections: [], channels: [], videos: [], said: [], clips: [],
+          movies: [{ id: "m1", title: "Heat", year: 1995, images: {} }], shows: [], episodes: [], people: [], collections: [], channels: [], creators: [], videos: [], said: [], clips: [],
         };
       }
       if (path.startsWith("/hook/search?kind=show")) return [hit({ kind: "show", external_id: "95396", title: "Severance" })];

@@ -15,3 +15,4 @@ export * from "@/types/basketball";
 export * from "@/types/integrations";
 export * from "@/types/profiles";
 export * from "@/types/plex";
+export * from "@/types/creators";

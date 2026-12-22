@@ -22,7 +22,11 @@ production: &production
     # The NAS sends no change events (PROPOSAL §5.1); webhooks, the scan
     # endpoint and detect_library_changes cover "just added", this covers
     # everything else.
-    schedule: every hour at minute 7
+    # Every six hours, not hourly: DetectLibraryChangesJob finds arrivals
+    # within minutes and Sonarr/Radarr's webhooks within seconds, so this
+    # is the net for what they can't see (a file replaced deep in a folder,
+    # removals). Hourly, its walk was the worker's biggest memory spike.
+    schedule: "7 */6 * * *"
     description: "Rescan every library for new, changed and vanished files."
 
   detect_library_changes:
@@ -64,6 +68,20 @@ production: &production
     # this only asks which ones are due.
     schedule: every hour at minute 17
     description: "Check tracked YouTube channels for new videos and fetch what their rules allow."
+
+  identify_creators:
+    class: IdentifyCreatorsJob
+    queue: default
+    # Only those not looked up for a month, or whose last look had trouble.
+    schedule: every day at 5:20am
+    description: "Look creators up again on Wikidata, YouTube and the web, to keep their pages current."
+
+  watch_creators:
+    class: WatchCreatorsJob
+    queue: default
+    # A feed per channel each hour; a search once a day per creator.
+    schedule: every hour at minute 41
+    description: "Look for new videos of each creator, on the channels they're known from and across YouTube."
 
   identify_youtube_videos:
     class: IdentifyVideosJob

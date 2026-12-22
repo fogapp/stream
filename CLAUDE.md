@@ -24,12 +24,17 @@ out; Grid is channels scheduled from the library (PROPOSAL §7.7).
 1. **Never write into a library root.** Media folders are fog `Content`
    (a NAS share). Artwork, extracted subtitles and NFO edits live in
    `storage`, which fog backs up; transcode segments, optimized versions,
-   trailers, trickplay sheets and backup staging in `cache` (they can always
+   trailers, trickplay sheets, sound being listened to (PROPOSAL §5.6) and
+   backup staging in `cache` (they can always
    be made again, and anything in `storage` that changes nightly is copied
    and billed offsite every night). The one exception is
    YouTube (PROPOSAL §5.4): yt-dlp downloads into the single folder chosen
-   in Settings › YouTube, and keep-last retention deletes only rows in
-   `youtube_downloads` — files Stream fetched itself, inside that folder.
+   in Settings › YouTube, and what
+   deletes there — a channel's keep-last rule, a creator's disk budget, and
+   someone calling a creator's video a bad match (PROPOSAL §5.6), which
+   deletes it at once, kept or not — goes through `Youtube::Removal`: only
+   rows in `youtube_downloads`, files Stream fetched itself, inside that
+   folder.
 2. **Identity is content, not path.** A `MediaFile` is its fingerprint; a
    move carries watch state, markers and analysis with it. A vanished file is
    `missing`, never deleted on sight.

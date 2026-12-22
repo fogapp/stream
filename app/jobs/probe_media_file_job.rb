@@ -19,8 +19,8 @@ class ProbeMediaFileJob < ApplicationJob
   sig { params(media_file_id: String).void }
   def perform(media_file_id)
     media_file = MediaFile.unscoped.find_by(id: media_file_id)
-    # Each hourly scan queues again whatever's still waiting, so a first
-    # scan longer than an hour leaves duplicates behind: only the first has
+    # Each full scan queues again whatever's still waiting, so a first
+    # scan longer than the gap between them leaves duplicates behind: only the first has
     # anything to do. Rerun and a changed file both put it back to Discovered.
     return if media_file.nil? || ALREADY_READ.include?(media_file.state_enum)
 

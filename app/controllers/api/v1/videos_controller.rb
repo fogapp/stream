@@ -51,7 +51,7 @@ module Api
           more_from_channel: more.map { |each| cards.card(each) },
           related: related.map { |each| cards.card(each) },
           end_screen: Channels::EndScreen.json(video, more: more, related: related, cards: cards),
-          retention: retention
+          retention: retention, creators: current_user!.admin? && !current_profile!.kid? ? CreatorSerializer.found_for(video) : []
         )
       end
 
@@ -105,7 +105,7 @@ module Api
         row = YoutubeDownload.find_by(channel_id: video.channel_id, youtube_id: video.youtube_id, state: YoutubeDownload::State::Done.serialize)
         return if row.nil?
 
-        { download_id: row.id, kept: row.kept, keep_last: video.channel.keep_last }
+        { download_id: row.id, kept: row.kept, keep_last: video.channel.keep_last, for_creator: row.source_enum == YoutubeDownload::Source::Creator }
       end
     end
   end

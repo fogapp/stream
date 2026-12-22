@@ -7,6 +7,7 @@ import { keys } from "@/lib/queryKeys";
 import { videoQuery } from "@/lib/queries";
 import { useSetWatched } from "@/hooks/useSetWatched";
 import { formatClock, formatDay } from "@/lib/format";
+import { CreatorMatch } from "@/components/creators/CreatorMatch";
 import { AddToPlaylist } from "@/components/viewing/AddToPlaylist";
 import { PlayNextButton, videoNext } from "@/components/viewing/PlayNextButton";
 import { WatchLaterButton } from "@/components/viewing/WatchLaterButton";
@@ -119,14 +120,16 @@ function VideoPage({ video }: { video: Video }) {
             {video.watched ? <EyeOff className="h-4 w-4" aria-hidden /> : <Eye className="h-4 w-4" aria-hidden />}
             {video.watched ? "Mark unwatched" : "Mark watched"}
           </Button>
-          {retention && video.channel && (retention.keep_last !== null || retention.kept) ? (
+          {retention && video.channel && (retention.keep_last !== null || retention.kept || retention.for_creator) ? (
             <Button
               variant="ghost"
               aria-pressed={retention.kept}
               title={
                 retention.kept
-                  ? "Kept whatever the channel's keep-last rule says"
-                  : `Keep it when it's no longer one of the newest ${retention.keep_last ?? ""} downloads`
+                  ? "Kept until you say otherwise"
+                  : retention.for_creator && retention.keep_last === null
+                    ? "Keep it when their disk space runs out"
+                    : `Keep it when it's no longer one of the newest ${retention.keep_last ?? ""} downloads`
               }
               onClick={() => keep.mutate(!retention.kept)}
               disabled={keep.isPending}
@@ -152,6 +155,9 @@ function VideoPage({ video }: { video: Video }) {
           <PlayNextButton item={videoNext(video)} />
           <AddToPlaylist item={{ kind: "video", id: video.id }} align="right" />
         </div>
+        {video.creators.map((creator) => (
+          <CreatorMatch key={creator.id} creator={creator} video={video} />
+        ))}
         <p className="text-sm text-muted">
           {[formatDay(video.upload_date), video.duration_seconds ? formatClock(video.duration_seconds) : null]
             .filter(Boolean)

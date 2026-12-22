@@ -42,6 +42,11 @@ module Analysis
         AnalyzeMediaFileJob.perform_later(media_file.id)
       when AnalysisRun::Step::YoutubeDetails
         media_file.editions.map(&:playable).grep(Video).each { |each| HydrateVideoJob.perform_later(each.id) }
+      when AnalysisRun::Step::SoundPrint
+        media_file.audio_fingerprints.delete_all
+        ids = media_file.editions.map(&:playable).grep(Video).filter_map(&:youtube_id)
+        CreatorComparison.where(one: ids).or(CreatorComparison.where(other: ids)).delete_all
+        CreatorVideo.where(youtube_id: ids).distinct.pluck(:creator_id).each { |id| CompareCreatorVideosJob.perform_later(id) }
       when AnalysisRun::Step::Optimize
         version = media_file.optimized_version || OptimizedVersion.create!(media_file: media_file, household_id: media_file.household_id)
         version.requeue!(origin: OptimizedVersion::Origin::Manual)

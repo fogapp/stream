@@ -36,6 +36,8 @@ const PlaylistDetail = lazy(() => viewingPages.PlaylistDetail().then((module) =>
 const ChannelDetail = lazy(() => viewingPages.ChannelDetail().then((module) => ({ default: module.ChannelDetail })));
 const VideoDetail = lazy(() => viewingPages.VideoDetail().then((module) => ({ default: module.VideoDetail })));
 const Subscriptions = lazy(() => viewingPages.Subscriptions().then((module) => ({ default: module.Subscriptions })));
+const Creators = lazy(() => viewingPages.Creators().then((module) => ({ default: module.Creators })));
+const CreatorDetail = lazy(() => viewingPages.CreatorDetail().then((module) => ({ default: module.CreatorDetail })));
 const ClipDetail = lazy(() => viewingPages.ClipDetail().then((module) => ({ default: module.ClipDetail })));
 
 const Login = lazy(() => import("@/pages/Login").then((module) => ({ default: module.Login })));
@@ -61,6 +63,7 @@ const TvPair = lazy(() => import("@/pages/tv/TvPair").then((module) => ({ defaul
 const TvTitle = lazy(() => import("@/pages/tv/TvTitle").then((module) => ({ default: module.TvTitle })));
 const TvSearch = lazy(() => import("@/pages/tv/TvSearch").then((module) => ({ default: module.TvSearch })));
 const TvLibrary = lazy(() => import("@/pages/tv/TvLibrary").then((module) => ({ default: module.TvLibrary })));
+const TvCreator = lazy(() => import("@/pages/tv/TvCreator").then((module) => ({ default: module.TvCreator })));
 const TvChannel = lazy(() => import("@/pages/tv/TvLibraryKinds").then((module) => ({ default: module.TvChannel })));
 const TvLive = lazy(() => import("@/pages/tv/TvLive").then((module) => ({ default: module.TvLive })));
 
@@ -160,6 +163,7 @@ function ProfileRoutes() {
       <Route path="tv/search" element={<Deferred><TvSearch /></Deferred>} />
       <Route path="tv/live" element={<Deferred><TvLive /></Deferred>} />
       <Route path="tv/library/:id" element={<Deferred><TvLibrary /></Deferred>} />
+      <Route path="tv/creator/:id" element={<Deferred><TvCreator /></Deferred>} />
       <Route path="tv/channel/:id" element={<Deferred><TvChannel /></Deferred>} />
       <Route element={<AppShell />}>
         <Route index element={<Home />} />
@@ -172,6 +176,8 @@ function ProfileRoutes() {
         <Route path="live/channels" element={grownUps(<LiveChannels />)} />
         <Route path="live/channels/:id" element={grownUps(<LiveChannelEdit />)} />
         <Route path="channel/:id" element={<ChannelDetail />} />
+        <Route path="creators" element={<Creators />} />
+        <Route path="creator/:id" element={<CreatorDetail />} />
         <Route path="subscriptions" element={<Subscriptions />} />
         <Route path="baseball" element={<Deferred><Baseball /></Deferred>} />
         <Route path="basketball" element={<Deferred><Basketball /></Deferred>} />

@@ -12,11 +12,16 @@
 # for trickplay, markers, loudness, transcripts and optimized versions. Live
 # transcoding is not a job at all: it belongs to the transcoder process.
 #
-# Two worker processes, not one per queue: each Solid Queue process holds its
-# own polling, heartbeat and per-thread connections on the shared Postgres
-# cluster and 250-770 MB of memory, and ten of them held ~55 connections at
-# rest (2026-11-28, when the cluster ran out). A worker claims from its queues
-# strictly in the order listed, so order is what isolation there is now.
+# One process for all of it: bin/jobs runs Solid Queue's async mode, so the
+# two workers, the dispatcher and the scheduler are threads beside the
+# supervisor rather than forks of it. Each process held its own polling,
+# heartbeat and per-thread connections on the shared Postgres cluster and
+# 250-770 MB of memory: ten of them held ~55 connections at rest
+# (2026-11-28, when the cluster ran out), and the five left still made the
+# worker container the largest part of Stream (Glass, 2026-12-19). A worker
+# claims from its queues strictly in the order listed, so order is what
+# isolation there is now. `processes:` means nothing in async mode, so
+# none is given.
 default: &default
   dispatchers:
     - polling_interval: 1
@@ -35,7 +40,7 @@ default: &default
     # Sharing threads, `index` and `subtitles` are no longer one read at a
     # time across the house — each is one per play or track asked for — and
     # a job here can wait for a free thread; eight leaves room for the
-    # hours-long ones and still fits the pool (threads + 2, database.yml).
+    # hours-long ones and still fits the pool (DB_POOL, bin/jobs).
     - queues:
         - control
         - index
@@ -48,7 +53,6 @@ default: &default
         - scan
         - analyze
       threads: 8
-      processes: <%= ENV.fetch("JOB_CONCURRENCY", 1) %>
       polling_interval: 1
     # `heavy` alone, two at a time: one left a library's first-scan backlog
     # months long; two still leaves the CPU to live playback
@@ -59,7 +63,6 @@ default: &default
     - queues:
         - heavy
       threads: 2
-      processes: 1
       polling_interval: 5
 
 development:

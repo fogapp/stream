@@ -32,17 +32,20 @@ export interface ToastOptions {
    * happened — a play that stopped, with the player gone from the screen.
    */
   persistent?: boolean;
+  /** One thing to press on it: a way back, usually. */
+  action?: { label: string; onClick: () => void };
 }
 
 const DISMISS_MS = 6_000;
 const MAX_VISIBLE = 4;
 
-function say(kind: ToastKind, message: string, { title, persistent }: ToastOptions) {
+function say(kind: ToastKind, message: string, { title, persistent, action }: ToastOptions) {
   const show = kind === "error" ? sonner.error : sonner;
   show(title ?? message, {
     // The same news again (a second try failing the same way) replaces the first.
     id: `${title ?? ""}\n${message}`,
     description: title ? message : undefined,
+    action,
     duration: persistent ? Infinity : DISMISS_MS,
   });
 }

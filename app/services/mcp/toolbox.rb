@@ -11,6 +11,7 @@ module Mcp
       Mcp::Tools::Whoami,
       Mcp::Tools::Search,
       Mcp::Tools::NextUp,
+      Mcp::Tools::CreatorVideos,
       Mcp::Tools::ListScreens,
       Mcp::Tools::PlayOnScreen,
       Mcp::Tools::ControlScreen,

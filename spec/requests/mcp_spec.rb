@@ -55,6 +55,21 @@ RSpec.describe "MCP surface", type: :request do
     expect(response).to have_http_status(:unauthorized)
   end
 
+  it "says who there's something to watch of, and their newest unwatched" do
+    youtube = create_library(household: household, roots: build_root, kind: "channels", name: "YouTube")
+    channel = Channel.create!(household: household, library: youtube, folder: "Clips", title: "Clips")
+    creator = Creator.create!(household: household, name: "Northernlion")
+    source = creator.channels.create!(household: household, youtube_id: "UC1", title: "Clips", role: "clips", rule: "ask")
+    creator.videos.create!(household: household, creator_channel: source, youtube_id: "abcdefghijk", title: "i can fix him", role: "clips", score: 0.95)
+    video = Video.create!(household: household, library: youtube, channel: channel, title: "i can fix him", youtube_id: "abcdefghijk", source: "youtube")
+    video.editions.create!(media_file: MediaFile.create!(household: household, library: youtube, path: "/v/1.mkv", size: 1, mtime: Time.current, state: "probed"))
+
+    expect(tool_json("creator_videos")["creators"]).to match([ include("name" => "Northernlion", "videos" => 1, "unwatched" => 1) ])
+    expect(tool_json("creator_videos", { creator: "northern lion" })["videos"]).to match([ include("kind" => "video", "id" => video.id, "title" => "i can fix him") ])
+    expect(tool_json("creator_videos", { creator: "Northernlion", role: "guest" })["videos"]).to be_empty
+    expect(call_tool("creator_videos", { creator: "Zzyzx" }).last).to include("There's Northernlion")
+  end
+
   it "introduces itself and lists its tools in a fixed order" do
     rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "spec", version: "1" } })
     expect(json.dig("result", "serverInfo", "name")).to eq("stream")
@@ -62,7 +77,7 @@ RSpec.describe "MCP surface", type: :request do
 
     rpc("tools/list")
     expect(json.dig("result", "tools").map { |tool| tool["name"] }).to eq(%w[
-      whoami search next_up list_screens play_on_screen control_screen now_playing add_to_watch_later mark_watched
+      whoami search next_up creator_videos list_screens play_on_screen control_screen now_playing add_to_watch_later mark_watched
       whats_on live_streams tune_channel
     ])
   end
@@ -95,7 +110,7 @@ RSpec.describe "MCP surface", type: :request do
     it "is shown only the tools that look, and refused a call to one that changes things" do
       rpc("tools/list", {}, bearer: read_token)
       expect(json.dig("result", "tools").map { |tool| tool["name"] }).to eq(%w[
-        whoami search next_up list_screens now_playing whats_on live_streams
+        whoami search next_up creator_videos list_screens now_playing whats_on live_streams
       ])
 
       rpc("tools/call", { name: "play_on_screen", arguments: { screen: "Living room", kind: "movie", id: "x" } }, bearer: read_token)

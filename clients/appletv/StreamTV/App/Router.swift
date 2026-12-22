@@ -10,6 +10,7 @@ enum Route: Hashable {
     case person(String)
     case collection(String)
     case channel(String)
+    case creator(String)
     case video(String)
     case playlist(String)
 }
@@ -26,6 +27,7 @@ extension View {
                 case .person(let id): PersonView(id: id)
                 case .collection(let id): CollectionView(id: id)
                 case .channel(let id): ChannelView(id: id)
+                case .creator(let id): CreatorView(id: id)
                 case .video(let id): VideoView(id: id)
                 case .playlist(let id): PlaylistView(id: id)
                 }

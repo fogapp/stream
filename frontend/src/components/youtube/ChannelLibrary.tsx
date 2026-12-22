@@ -17,7 +17,7 @@ import { LoadMore } from "@/components/ui/LoadMore";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/PageState";
 import { Segmented } from "@/components/ui/Segmented";
 import { toast } from "@/components/ui/Toast";
-import { VIDEO_GRID } from "@/pages/ChannelDetail";
+import { VIDEO_GRID } from "@/lib/grids";
 import type { ChannelListItem, Library, VideoCard } from "@/types";
 
 const PAGE = 60;

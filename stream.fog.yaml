@@ -23,7 +23,6 @@ spec:
     # waits on the transcoder, and API calls mustn't queue behind them.
     WEB_CONCURRENCY: "2"
     RAILS_MAX_THREADS: "12"
-    JOB_CONCURRENCY: "1"
     STREAM_CACHE_DIR: /cache
     # Thruster cuts responses at 30 s by default; a direct-play stream is
     # hours long (docs/spikes.md › Spike A). The image sets this too.

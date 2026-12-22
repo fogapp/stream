@@ -22,6 +22,17 @@ module Libraries
     # A known file as the walk reads it: id, path, size, mtime, state and
     # its remembered sidecar subtitles.
     Row = T.type_alias { [ String, String, Integer, ActiveSupport::TimeWithZone, String, T.untyped ] }
+    # A video as the walk found it: size and mtime.
+    Seen = T.type_alias { [ Integer, Time ] }
+
+    # Folders are compared with what Stream knows a batch at a time, each
+    # folder whole once the walk has finished with it, so a scan holds a
+    # batch and the folders still open rather than the whole library. All of
+    # it at once was ~7 million objects for each hourly scan (Glass,
+    # 2026-12-19).
+    BATCH = 500
+    # A row's folder, to fetch only the rows of a batch's folders.
+    FOLDER_OF_PATH = "left(media_files.path, length(media_files.path) - strpos(reverse(media_files.path), '/'))"
 
     class Counts < T::Struct
       extend T::Sig
@@ -57,9 +68,10 @@ module Libraries
       @subpath = subpath
       @counts = T.let(Counts.new, Counts)
       @to_probe = T.let([], T::Array[String])
+      # The batch's new files, whose sidecars went in with them.
       @created = T.let(Set.new, T::Set[String])
       # Subtitle files seen in each folder, for the videos beside them.
-      @subtitles = T.let(Hash.new { |hash, key| hash[key] = [] }, T::Hash[String, T::Array[String]])
+      @subtitles = T.let({}, T::Hash[String, T::Array[String]])
     end
 
     sig { returns(Counts) }
@@ -84,25 +96,68 @@ module Libraries
       [ subpath ]
     end
 
+    # Nothing is marked missing until the whole root has been walked: a
+    # share dropping off part way reads as folders emptying, and only the
+    # end of the walk can tell that from files really gone.
     sig { params(root: String).void }
     def reconcile(root)
-      on_disk = walk(root)
       known = MediaFile.unscoped.where(library_id: @library.id).where("path = :root OR path LIKE :prefix",
         root: root, prefix: "#{ActiveRecord::Base.sanitize_sql_like(root.chomp('/'))}/%")
-      present_known = known.where.not(state: MediaFile::State::Missing.serialize)
+      seen_before = @counts.seen
+      gone = T.let([], T::Array[Row])
+      walked = T.let(Set.new, T::Set[String])
+      batch = T.let({}, T::Hash[String, Seen])
+      folders = T.let([], T::Array[String])
+      open = T.let({}, T::Hash[String, T::Hash[String, Seen]])
 
-      if on_disk.empty? && present_known.exists? && File.directory?(root)
+      finished = lambda do |dir|
+        # The folder as File.dirname writes it (a root may end in a slash).
+        folder = File.dirname(File.join(dir, "-"))
+        walked << folder
+        folders << folder
+        batch.merge!(open.delete(folder) || {})
+        compare(known, batch, folders, gone) if batch.size >= BATCH || folders.size >= BATCH
+      end
+      walk(root, finished) { |path, seen| (open[File.dirname(path)] ||= {})[path] = seen }
+      compare(known, batch, folders, gone) if folders.any?
+
+      present_known = known.where.not(state: MediaFile::State::Missing.serialize)
+      if @counts.seen == seen_before && present_known.exists? && File.directory?(root)
         raise RootUnavailable, "#{root} reads as empty but Stream knows #{present_known.count} files there. " \
                                "Is the share mounted?"
       end
 
-      rows = known.pluck(:id, :path, :size, :mtime, :state, :sidecar_subtitles).index_by { |row| row[1] }
-      on_disk.each do |path, (size, mtime)|
+      missing = gone.reject { |row| row[4] == MediaFile::State::Missing.serialize }.map { |row| [ row[0], row[1] ] }
+      missing.concat(unwalked(present_known, walked))
+      mark_missing(missing.reject { |_id, path| unread?(path) }.map(&:first))
+    end
+
+    # One batch: each video found against its row, and the rows of those
+    # folders that weren't found kept in `gone` for the end of the walk.
+    sig do
+      params(known: ActiveRecord::Relation, batch: T::Hash[String, Seen], folders: T::Array[String], gone: T::Array[Row]).void
+    end
+    def compare(known, batch, folders, gone)
+      rows = T.let(known.where("#{FOLDER_OF_PATH} IN (?)", folders)
+        .pluck(:id, :path, :size, :mtime, :state, :sidecar_subtitles).index_by { |row| row[1] }, T::Hash[String, Row])
+      batch.each do |path, (size, mtime)|
         @counts.seen += 1
         upsert(path, size, mtime, rows[path])
       end
-      mark_missing(rows.values.reject { |row| on_disk.key?(row[1]) || unread?(row[1]) })
-      remember_subtitles(on_disk.keys, rows)
+      rows.each_value { |row| gone << row unless batch.key?(row[1]) }
+      remember_subtitles(batch.keys, rows)
+      folders.each { |folder| @subtitles.delete(folder) }
+      batch.clear
+      folders.clear
+      @created.clear
+    end
+
+    # Known files in folders the walk never listed: folders removed, skipped
+    # or unreadable (unread? keeps the last).
+    sig { params(present_known: ActiveRecord::Relation, walked: T::Set[String]).returns(T::Array[[ String, String ]]) }
+    def unwalked(present_known, walked)
+      scope = walked.empty? ? present_known : present_known.where.not("#{FOLDER_OF_PATH} IN (?)", walked.to_a)
+      T.cast(scope.pluck(:id, :path), T::Array[[ String, String ]])
     end
 
     # Each video's sidecar subtitles, as this walk found them, so pressing
@@ -132,24 +187,30 @@ module Libraries
       @counts.unread.any? { |unread| path == unread || path.start_with?("#{unread}/") }
     end
 
-    sig { params(root: String).returns(T::Hash[String, [ Integer, Time ]]) }
-    def walk(root)
+    # Yields each wanted video with its size and mtime, and tells
+    # `finished` each folder once the walk is done with it.
+    sig do
+      params(root: String, finished: T.proc.params(dir: String).void,
+        block: T.proc.params(path: String, seen: Seen).void).void
+    end
+    def walk(root, finished, &block)
       raise RootUnavailable, "#{root} isn't readable. Is the share mounted?" unless File.readable?(root)
 
-      found = {}
       if File.file?(root)
-        found[root] = stat_of(root) if wanted_file?(root)
-        return found.compact
+        seen = stat_of(root) if wanted_file?(root)
+        yield root, seen if seen
+        finished.call(File.dirname(root))
+        return
       end
 
       walker = Walker.new(root, skip: ->(name) { name.start_with?(".") || SKIPPED_DIRECTORIES.include?(name) },
         ignore: ->(name) { IGNORED_EXTENSIONS.include?(File.extname(name).downcase) })
-      walker.each_file do |path, info|
+      walker.each_file(on_folder: finished) do |path, info|
         name = File.basename(path)
         if Subtitles::Tracks::SIDECAR_EXTENSIONS.key?(File.extname(name).downcase)
-          T.must(@subtitles[File.dirname(path)]) << name
+          (@subtitles[File.dirname(path)] ||= []) << name
         elsif wanted_file?(path)
-          found[path] = timestamped(info)
+          yield path, timestamped(info)
         end
       end
       # A mount dropping mid-walk reads as files going one by one, down to
@@ -157,7 +218,6 @@ module Libraries
       raise RootUnavailable, "#{root} went from under the scan. Is the share mounted?" if walker.vanished? && Dir.children(root).empty?
 
       @counts.unread.concat(walker.unread)
-      found
     rescue SystemCallError => e
       raise RootUnavailable, "Couldn't read #{root}: #{e.message}"
     end
@@ -207,9 +267,8 @@ module Libraries
       @to_probe << id
     end
 
-    sig { params(rows: T::Array[Row]).void }
-    def mark_missing(rows)
-      ids = rows.reject { |row| row[4] == MediaFile::State::Missing.serialize }.map(&:first)
+    sig { params(ids: T::Array[String]).void }
+    def mark_missing(ids)
       return if ids.empty?
 
       MediaFile.unscoped.where(id: ids).update_all(state: MediaFile::State::Missing.serialize, # rubocop:disable Rails/SkipsModelValidations

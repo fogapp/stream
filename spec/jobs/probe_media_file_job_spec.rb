@@ -24,7 +24,7 @@ RSpec.describe ProbeMediaFileJob do
       .to have_enqueued_job(AnalyzeMediaFileJob).with(file.id).at_priority(Media::AnalysisPriority::NEW)
   end
 
-  # Each hourly scan queues again whatever's still waiting: only the first
+  # Each full scan queues again whatever's still waiting: only the first
   # of those has anything to do.
   it "leaves a file that's already been probed by the time it runs" do
     file = file_written(2.days.ago)

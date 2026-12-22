@@ -13,6 +13,8 @@ export const viewingPages = {
   ChannelDetail: () => import("@/pages/ChannelDetail"),
   VideoDetail: () => import("@/pages/VideoDetail"),
   Subscriptions: () => import("@/pages/Subscriptions"),
+  Creators: () => import("@/pages/Creators"),
+  CreatorDetail: () => import("@/pages/CreatorDetail"),
   ClipDetail: () => import("@/pages/ClipDetail"),
 };
 

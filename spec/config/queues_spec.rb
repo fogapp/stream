@@ -43,7 +43,7 @@ RSpec.describe "Queue configuration" do
   # while anyone watches: nothing else can wait behind them.
   it "keeps the heavy queue on two threads of its own" do
     expect(Rails.application.config_for(:queue).fetch(:workers).select { |worker| worker[:queues].include?("heavy") }.sole)
-      .to include(queues: [ "heavy" ], threads: 2, processes: 1)
+      .to include(queues: [ "heavy" ], threads: 2)
   end
 
   it "gives integrations that can run for hours a queue of their own" do

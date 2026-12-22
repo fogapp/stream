@@ -51,6 +51,7 @@ export const ANALYSIS_STEP_LABELS: Record<AnalysisStep, string> = {
   subtitle_fetch: "Fetch missing subtitles",
   optimize: "Optimized version",
   youtube_details: "Details from YouTube",
+  sound_print: "Sound fingerprint",
 };
 
 export const ANALYSIS_STATUS_LABELS: Record<AnalysisStatus, string> = {

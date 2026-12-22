@@ -95,6 +95,7 @@ export const ANALYSIS_STEPS = [
   "subtitle_fetch",
   "optimize",
   "youtube_details",
+  "sound_print",
 ] as const;
 
 export type AnalysisStep = (typeof ANALYSIS_STEPS)[number];

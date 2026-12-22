@@ -437,6 +437,16 @@ export interface YoutubeStatus {
   downloads: Record<YoutubeDownloadState, number>;
   /** Whether a finished video offers more to watch over its last frame. */
   end_screen: boolean;
+  creators: CreatorScan;
+}
+
+/** When YouTube is searched for creators (Creators::Scan). */
+export interface CreatorScan {
+  automatic: boolean;
+  count: number;
+  /** Asked for by someone, and not finished. */
+  scanning: number;
+  last_scanned_at: string | null;
 }
 
 export interface YoutubePreview {
@@ -500,8 +510,10 @@ export interface VideoDetail extends VideoCard {
   related: VideoCard[];
   /** Offered over the last frame: one more from the channel, a few from others. null when Settings › YouTube turns it off. */
   end_screen: { next: VideoCard | null; others: VideoCard[] } | null;
-  /** For an admin, when the channel's keep-last rule could remove it: whether it's marked to keep. */
-  retention: { download_id: string; kept: boolean; keep_last: number | null } | null;
+  /** For an admin, when Stream fetched it, so a keep-last rule or a creator's disk budget could remove it: whether it's marked to keep. */
+  retention: { download_id: string; kept: boolean; keep_last: number | null; for_creator: boolean } | null;
+  /** For an admin: the creators it was found for, and what's been said of it. */
+  creators: { id: string; name: string; found_id: string; verdict: string | null }[];
 }
 
 /** Api::V1::ClipsController#places: a place clips were taken, about a kilometre across. */
@@ -635,6 +647,7 @@ export interface SearchResults {
   people: SearchPerson[];
   collections: { id: string; title: string; image: ImageInfo | null }[];
   channels: { id: string; title: string; image: ImageInfo | null }[];
+  creators: { id: string; title: string; image: ImageInfo | null }[];
   videos: VideoCard[];
   /** Transcript hits: where it was said, and the words around it (the match in << >>). */
   said: { kind: PlayableKind; id: string; title: string; start: number; snippet: string }[];

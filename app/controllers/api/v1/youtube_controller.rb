@@ -25,7 +25,8 @@ module Api
             { id: channel.id, title: channel.title, last_polled_at: channel.last_polled_at, last_poll_error: channel.last_poll_error }
           end,
           downloads: YoutubeDownload::State.values.to_h { |state| [ state.serialize, counts.fetch(state.serialize, 0) ] },
-          end_screen: AppSetting.current.youtube_end_screen
+          end_screen: AppSetting.current.youtube_end_screen,
+          creators: Creators::Scan.status
         }
       end
 
@@ -92,6 +93,14 @@ module Api
       sig { void }
       def end_screen
         AppSetting.current.update!(youtube_end_screen: bool_param(:enabled))
+        show
+      end
+
+      # { enabled }: whether creators are scanned for on a schedule, or only
+      # when somebody asks (PROPOSAL §5.6).
+      sig { void }
+      def creators
+        AppSetting.current.update!(scan_creators: bool_param(:enabled))
         show
       end
 

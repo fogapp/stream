@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_14_120000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_22_180000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "citext"
   enable_extension "pg_catalog.plpgsql"
@@ -160,6 +160,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_14_120000) do
     t.boolean "youtube_end_screen", default: true, null: false
     t.boolean "optimize_paused", default: false, null: false
     t.datetime "fog_attested_at"
+    t.boolean "scan_creators", default: false, null: false
     t.index "(true)", name: "index_app_settings_singleton", unique: true
   end
 
@@ -244,6 +245,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_14_120000) do
     t.string "url"
     t.string "youtube_id"
     t.string "title_filter"
+    t.boolean "for_creator", default: false, null: false
     t.index ["household_id", "youtube_id"], name: "index_channels_on_household_id_and_youtube_id"
     t.index ["library_id", "folder"], name: "index_channels_on_library_id_and_folder", unique: true
   end
@@ -326,6 +328,193 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_14_120000) do
     t.index ["household_id", "tmdb_id"], name: "index_collections_on_household_id_and_tmdb_id", unique: true, where: "(tmdb_id IS NOT NULL)"
     t.index ["household_id"], name: "index_collections_on_household_id"
     t.index ["library_id"], name: "index_collections_on_library_id"
+  end
+
+  create_table "creator_channels", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.uuid "creator_id", null: false
+    t.uuid "household_id", null: false
+    t.string "youtube_id", null: false
+    t.string "title", null: false
+    t.string "handle"
+    t.text "description"
+    t.string "avatar_url"
+    t.bigint "subscribers"
+    t.string "role", default: "unrelated", null: false
+    t.string "rule", default: "ask", null: false
+    t.boolean "rule_by_hand", default: false, null: false
+    t.float "score", default: 0.0, null: false
+    t.jsonb "reasons", default: [], null: false
+    t.integer "uploads", default: 0, null: false
+    t.float "linked", default: 0.0, null: false
+    t.float "named", default: 0.0, null: false
+    t.boolean "hosted", default: false, null: false
+    t.datetime "last_upload_at"
+    t.datetime "checked_at"
+    t.datetime "listed_at"
+    t.string "check_error"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.datetime "get_since"
+    t.boolean "preferred", default: false, null: false
+    t.index ["creator_id", "youtube_id"], name: "index_creator_channels_on_creator_id_and_youtube_id", unique: true
+    t.index ["household_id"], name: "index_creator_channels_on_household_id"
+  end
+
+  create_table "creator_comparisons", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.uuid "household_id", null: false
+    t.uuid "creator_id", null: false
+    t.string "one", null: false
+    t.string "other", null: false
+    t.float "shared", null: false
+    t.boolean "same", null: false
+    t.datetime "created_at", null: false
+    t.index ["creator_id", "one", "other"], name: "index_creator_comparisons_on_creator_id_and_one_and_other", unique: true
+    t.index ["household_id"], name: "index_creator_comparisons_on_household_id"
+  end
+
+  create_table "creator_facts", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.uuid "household_id", null: false
+    t.uuid "creator_id", null: false
+    t.string "kind", null: false
+    t.string "key", null: false
+    t.string "platform"
+    t.string "label"
+    t.string "value", null: false
+    t.string "url"
+    t.string "source", null: false
+    t.string "source_url"
+    t.jsonb "data", default: {}, null: false
+    t.integer "position", default: 0, null: false
+    t.boolean "edited", default: false, null: false
+    t.boolean "hidden", default: false, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["creator_id", "kind", "key"], name: "index_creator_facts_on_creator_id_and_kind_and_key", unique: true
+    t.index ["household_id"], name: "index_creator_facts_on_household_id"
+  end
+
+  create_table "creator_follows", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.uuid "profile_id", null: false
+    t.uuid "creator_id", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["creator_id"], name: "index_creator_follows_on_creator_id"
+    t.index ["profile_id", "creator_id"], name: "index_creator_follows_on_profile_id_and_creator_id", unique: true
+  end
+
+  create_table "creator_models", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.uuid "household_id", null: false
+    t.uuid "creator_id", null: false
+    t.string "kind", null: false
+    t.integer "version", null: false
+    t.boolean "current", default: false, null: false
+    t.jsonb "weights", default: {}, null: false
+    t.integer "examples", null: false
+    t.float "right", null: false
+    t.float "right_without", null: false
+    t.datetime "created_at", null: false
+    t.index ["creator_id", "kind", "version"], name: "index_creator_models_on_creator_id_and_kind_and_version", unique: true
+    t.index ["creator_id", "kind"], name: "index_creator_models_on_the_current_one", unique: true, where: "current"
+    t.index ["creator_id"], name: "index_creator_models_on_creator_id"
+    t.index ["household_id"], name: "index_creator_models_on_household_id"
+  end
+
+  create_table "creator_verdicts", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.uuid "household_id", null: false
+    t.uuid "creator_id", null: false
+    t.uuid "user_id"
+    t.string "youtube_id", null: false
+    t.string "title", null: false
+    t.string "reason", null: false
+    t.jsonb "features", default: {}, null: false
+    t.float "match_said", null: false
+    t.float "taste_said"
+    t.string "channel_rule_before"
+    t.uuid "creator_channel_id"
+    t.boolean "file_deleted", default: false, null: false
+    t.boolean "was_kept", default: false, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["creator_id", "youtube_id"], name: "index_creator_verdicts_on_creator_id_and_youtube_id", unique: true
+    t.index ["creator_id"], name: "index_creator_verdicts_on_creator_id"
+    t.index ["household_id"], name: "index_creator_verdicts_on_household_id"
+    t.index ["user_id"], name: "index_creator_verdicts_on_user_id"
+  end
+
+  create_table "creator_videos", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.uuid "creator_id", null: false
+    t.uuid "creator_channel_id", null: false
+    t.uuid "household_id", null: false
+    t.string "youtube_id", null: false
+    t.string "title", null: false
+    t.text "description"
+    t.float "duration"
+    t.bigint "views"
+    t.datetime "published_at"
+    t.boolean "short", default: false, null: false
+    t.string "role", default: "unrelated", null: false
+    t.float "score", default: 0.0, null: false
+    t.jsonb "reasons", default: [], null: false
+    t.boolean "ignored", default: false, null: false
+    t.string "model_role"
+    t.float "model_score"
+    t.datetime "model_asked_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.datetime "picked_at"
+    t.float "taste_score"
+    t.string "hidden_by"
+    t.date "stream_on"
+    t.string "moment"
+    t.string "moment_by"
+    t.float "voice_share"
+    t.datetime "voice_checked_at"
+    t.index ["creator_channel_id"], name: "index_creator_videos_on_creator_channel_id"
+    t.index ["creator_id", "role", "published_at"], name: "index_creator_videos_on_creator_id_and_role_and_published_at"
+    t.index ["creator_id", "youtube_id"], name: "index_creator_videos_on_creator_id_and_youtube_id", unique: true
+    t.index ["household_id"], name: "index_creator_videos_on_household_id"
+    t.index ["creator_id", "moment"], name: "index_creator_videos_on_creator_id_and_moment", where: "(moment IS NOT NULL)"
+  end
+
+  create_table "creator_voices", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.uuid "household_id", null: false
+    t.uuid "creator_id", null: false
+    t.string "model"
+    t.float "print", default: [], null: false, array: true
+    t.integer "videos", default: 0, null: false
+    t.datetime "learned_at"
+    t.datetime "tried_at"
+    t.string "last_error"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["creator_id"], name: "index_creator_voices_on_creator_id", unique: true
+    t.index ["household_id"], name: "index_creator_voices_on_household_id"
+  end
+
+  create_table "creators", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.uuid "household_id", null: false
+    t.string "name", null: false
+    t.string "real_name"
+    t.text "bio"
+    t.string "bio_source_url"
+    t.string "wikidata_id"
+    t.string "avatar_url"
+    t.string "banner_url"
+    t.string "locked_fields", default: [], null: false, array: true
+    t.datetime "identified_at"
+    t.string "identify_error"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.jsonb "topics", default: [], null: false
+    t.jsonb "around", default: {}, null: false
+    t.datetime "discovered_at"
+    t.string "discover_error"
+    t.datetime "seen_at"
+    t.integer "disk_budget_gb", default: 100, null: false
+    t.boolean "get_shorts", default: false, null: false
+    t.datetime "scan_asked_at"
+    t.index ["household_id", "wikidata_id"], name: "index_creators_on_household_id_and_wikidata_id", unique: true, where: "(wikidata_id IS NOT NULL)"
+    t.index ["household_id"], name: "index_creators_on_household_id"
   end
 
   create_table "credits", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
@@ -1443,6 +1632,18 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_14_120000) do
     t.index ["profile_id", "playable_type", "playable_id"], name: "index_watch_states_uniqueness", unique: true
   end
 
+  create_table "web_search_settings", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.uuid "household_id", null: false
+    t.string "url", null: false
+    t.boolean "enabled", default: true, null: false
+    t.boolean "last_test_ok"
+    t.string "last_test_message"
+    t.datetime "last_tested_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["household_id"], name: "index_web_search_settings_on_household_id", unique: true
+  end
+
   create_table "webauthn_credentials", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
     t.datetime "created_at", null: false
     t.string "external_id", null: false
@@ -1488,8 +1689,12 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_14_120000) do
     t.string "youtube_id", null: false
     t.boolean "kept", default: false, null: false
     t.boolean "by_hand", default: false, null: false
+    t.string "source", default: "channel", null: false
+    t.boolean "polled", default: true, null: false
+    t.uuid "creator_id"
     t.index ["channel_id", "youtube_id"], name: "index_youtube_downloads_on_channel_id_and_youtube_id", unique: true
     t.index ["household_id", "state"], name: "index_youtube_downloads_on_household_id_and_state"
+    t.index ["creator_id"], name: "index_youtube_downloads_on_creator_id"
   end
 
   add_foreign_key "activity_entries", "households", on_delete: :cascade
@@ -1522,6 +1727,25 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_14_120000) do
   add_foreign_key "collection_parts", "households", on_delete: :cascade
   add_foreign_key "collections", "households", on_delete: :cascade
   add_foreign_key "collections", "libraries", on_delete: :nullify
+  add_foreign_key "creator_channels", "creators", on_delete: :cascade
+  add_foreign_key "creator_channels", "households", on_delete: :cascade
+  add_foreign_key "creator_comparisons", "creators", on_delete: :cascade
+  add_foreign_key "creator_comparisons", "households", on_delete: :cascade
+  add_foreign_key "creator_facts", "creators", on_delete: :cascade
+  add_foreign_key "creator_facts", "households", on_delete: :cascade
+  add_foreign_key "creator_follows", "creators", on_delete: :cascade
+  add_foreign_key "creator_follows", "profiles", on_delete: :cascade
+  add_foreign_key "creator_models", "creators", on_delete: :cascade
+  add_foreign_key "creator_models", "households", on_delete: :cascade
+  add_foreign_key "creator_verdicts", "creators", on_delete: :cascade
+  add_foreign_key "creator_verdicts", "households", on_delete: :cascade
+  add_foreign_key "creator_verdicts", "users", on_delete: :nullify
+  add_foreign_key "creator_videos", "creator_channels", on_delete: :cascade
+  add_foreign_key "creator_videos", "creators", on_delete: :cascade
+  add_foreign_key "creator_videos", "households", on_delete: :cascade
+  add_foreign_key "creator_voices", "creators", on_delete: :cascade
+  add_foreign_key "creator_voices", "households", on_delete: :cascade
+  add_foreign_key "creators", "households", on_delete: :cascade
   add_foreign_key "credits", "people", on_delete: :cascade
   add_foreign_key "device_commands", "devices", on_delete: :cascade
   add_foreign_key "device_commands", "households", on_delete: :cascade
@@ -1626,8 +1850,10 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_14_120000) do
   add_foreign_key "videos", "libraries", on_delete: :cascade
   add_foreign_key "watch_states", "media_files", on_delete: :nullify
   add_foreign_key "watch_states", "profiles", on_delete: :cascade
+  add_foreign_key "web_search_settings", "households", on_delete: :cascade
   add_foreign_key "webauthn_credentials", "users", on_delete: :cascade
   add_foreign_key "whisper_settings", "households", on_delete: :cascade
   add_foreign_key "youtube_downloads", "channels", on_delete: :cascade
+  add_foreign_key "youtube_downloads", "creators", on_delete: :nullify
   add_foreign_key "youtube_downloads", "households", on_delete: :cascade
 end

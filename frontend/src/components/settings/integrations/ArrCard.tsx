@@ -32,7 +32,7 @@ export function ArrCard() {
     <Card>
       <CardHeader
         title="Sonarr & Radarr"
-        description="New downloads appear in seconds instead of at the next hourly scan. In each app: Settings › Connect › Webhook, On Import, On Upgrade, On Rename and On Delete, Method POST."
+        description="New downloads appear in seconds instead of minutes later. In each app: Settings › Connect › Webhook, On Import, On Upgrade, On Rename and On Delete, Method POST."
       />
       <QueryState query={settings} errorMessage="Could not load the webhook.">
         {(arr) => (

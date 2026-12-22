@@ -133,6 +133,34 @@ Rails.application.routes.draw do
           patch "downloads/:download_id" => "channel_tracking#keep", as: :keep
         end
       end
+      # Creators to whoever's watching; `creators` is running them.
+      resources :creator_feeds, only: %i[index show] do
+        member do
+          get :videos
+          post :follow
+          delete :follow, action: :unfollow
+        end
+      end
+      resources :creators, only: %i[index show create update destroy] do
+        post :search, on: :collection
+        post :scan, on: :collection
+        post :refresh, on: :member
+        post :discover, on: :member
+        post :seen, on: :member
+        resources :facts, only: %i[create update], controller: "creator_facts"
+        get :channels, to: "creator_results#channels"
+        patch :channels, to: "creator_results#update_channels"
+        patch "channels/preferred", to: "creator_results#prefer_channels"
+        get :videos, to: "creator_results#videos"
+        patch :videos, to: "creator_results#update_videos"
+        get :estimate, to: "creator_results#estimate"
+        post :picks, to: "creator_results#pick"
+        get :verdicts, to: "creator_verdicts#index"
+        get "verdicts/preview", to: "creator_verdicts#preview"
+        post :verdicts, to: "creator_verdicts#create"
+        post "verdicts/undo", to: "creator_verdicts#undo"
+        post "picks/cancel", to: "creator_results#unpick"
+      end
       resources :subscriptions, only: :index
       post "channels/:channel_id/subscription" => "subscriptions#create", as: :channel_subscription
       delete "channels/:channel_id/subscription" => "subscriptions#destroy"
@@ -143,10 +171,14 @@ Rails.application.routes.draw do
         post :update_tool
         patch :sponsorblock
         patch :end_screen
+        patch :creators
       end
       resource :sponsorblock_preferences, only: %i[show update]
       resource :viewing_preferences, only: %i[show update]
       resource :whisper_setting, only: %i[show update destroy] do
+        post :test
+      end
+      resource :web_search_setting, only: %i[show update destroy] do
         post :test
       end
       resource :transcript, only: :show

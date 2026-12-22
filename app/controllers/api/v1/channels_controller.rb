@@ -15,7 +15,8 @@ module Api
 
       sig { void }
       def index
-        scope = Channel.where(id: Channels::Catalog.watchable_videos.select(:channel_id))
+        # One that only holds what was found for a creator is on their page.
+        scope = Channel.where(for_creator: false, id: Channels::Catalog.watchable_videos.select(:channel_id))
         scope = scope.where(library_id: params[:library_id].to_s) if params[:library_id].present?
         scope = scope.where("unaccent(title) ILIKE unaccent(?)", "%#{Channel.sanitize_sql_like(params[:q].to_s)}%") if params[:q].present?
         channels = scope.order(:sort_title).to_a

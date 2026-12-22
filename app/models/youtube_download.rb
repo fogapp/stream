@@ -6,7 +6,9 @@
 # a later poll never fetches it again. A `kept` row is one someone marked
 # to keep, and the keep-last rule passes it by. A `by_hand` row is one
 # someone asked for — pasted, or fetched again — and the channel's rules
-# don't refuse it.
+# don't refuse it. `polled` is whether the channel's own poll has got as far
+# as this video: a poll stops at the newest one it has, and a video fetched
+# some other way says nothing about the older ones it hasn't looked at.
 class YoutubeDownload < ApplicationRecord
   extend T::Sig
   include HouseholdScoped
@@ -25,11 +27,31 @@ class YoutubeDownload < ApplicationRecord
     end
   end
 
+  # Who asked for it: the channel's own poll, a person with a link, or a
+  # creator it was found for (PROPOSAL §5.6), whose disk budget looks after
+  # it instead of the channel's keep-last rule.
+  class Source < T::Enum
+    include ApplicationEnum
+    enums do
+      Channel = new("channel")
+      Hand = new("hand")
+      Creator = new("creator")
+    end
+  end
+
   MAX_ATTEMPTS = 3
 
   belongs_to :channel
+  # Whose disk budget it counts towards.
+  belongs_to :creator, optional: true
 
   attribute :state, State
+  attribute :source, Source
+
+  # The channel's rules (no livestreams, nothing older than a date) are for
+  # what its poll fetches, not for what someone chose.
+  sig { returns(T::Boolean) }
+  def by_the_channels_rules? = !by_hand && source_enum == Source::Channel
 
   # Not while it's on its way.
   sig { returns(T::Boolean) }

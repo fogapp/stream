@@ -371,7 +371,9 @@ before or after: how far back to fetch (all, last N videos or since a date),
 keep last N, skip Shorts and livestreams, and max resolution. From then on the
 channel is polled on a schedule and new uploads arrive on their own. Single
 videos and playlist URLs work the same way. Downloads run on a bundled yt-dlp
-worker on its own `youtube` queue: best format that direct-plays, plus `info.json`,
+worker on its own `youtube` queue (a poll stops at the newest video it has
+already reached; one that was pasted, or found for a creator, §5.6, isn't
+taken for that until a poll has passed it): best format that direct-plays, plus `info.json`,
 thumbnails and subtitles, landing in the channels library and the normal scan.
 
 - **Sources of truth, in order:** yt-dlp `.info.json` (uploader, channel id,
@@ -438,6 +440,208 @@ from the same packets, so a remux on a slow share is read once, not four
 times. A read stands still (SIGSTOP) while anyone is watching and goes on
 when nobody is; a step whose output fails the read is left out of the next
 one, and Needs attention says so, until it's asked for again.
+
+### 5.6 Creators — a person, across every channel
+
+A channel is a place; a **creator** is a person, and most of what's worth
+watching of one is on channels that aren't theirs: editors, archives, shows
+they were a guest on. Stream learns who they are, finds those channels and
+videos, and says why it thinks each one is theirs.
+
+**Who they are.** Someone types a name or pastes a channel's link and picks
+from cards. YouTube is searched first and Wikidata is asked about the
+channels it finds as well as the name: "Ludwig" by name is a composer, and
+by his channel is the streamer. A channel nobody on Wikidata claims is a
+card too, so a small creator starts from their channel. Then a job fills in
+the page: names, accounts, birthday and pages from Wikidata, a bio from
+Wikipedia, pictures and description from their own channel, and articles
+from the household's SearXNG (Settings › Integrations; optional). It looks
+again once a month, and the next day when a source didn't answer, while
+creators are scanned automatically.
+
+A `Creator` is not a `Person`, who is TMDB's. What's known is rows,
+`CreatorFact`: an alias, channel, link, detail or article, with who said so
+and where. A source writes only its own rows and takes away what it stopped
+saying; one a person corrected, added or hid is never written over, and a
+name, real name or bio they wrote is locked. Each alias carries how many
+others on Wikidata go by it, and what the web says under a shared name
+counts only when it's talking about somebody online.
+
+**When it looks** (`Creators::Scan`). Only when somebody chooses Scan now,
+for one creator or all of them, until Settings › YouTube is told to scan
+automatically: it's off to start with, since YouTube turns away an address
+that asks too often, and that would stop the channels the household follows
+too. Off, nothing scheduled runs, and adding or correcting someone starts no
+search. A scan that's been asked for isn't queued twice. A scan's own
+downloads and listening follow it either way.
+
+**Looking.** Once a day when automatic (`Creators::Discovery`), one creator at a time for
+the whole server: their own channels are listed; YouTube is searched under
+each name for channels and videos; each new channel's feed says what share
+of its uploads link to or name them; the back catalogue of the ones about
+them is listed, two hundred deep. Every hour in between, the feeds of those
+channels are read — one small request each, no yt-dlp — and only one with
+something new is listed again, for the lengths a feed leaves out. A name
+others share is not searched for when they're known by one nobody has:
+"Northern" finds the weather. Everything is written down before it's judged
+(`Creators::Shelf`) and judged again whenever there's more to go on
+(`Creators::Judge`): a name learned, a channel hidden. A channel with
+nothing of theirs is remembered as unrelated for a month, so it isn't
+opened every day.
+
+**The page.** Header, links out, numbers and a year of uploads by role, then
+what there is to watch and what was found in tabs: videos, full streams on their own, channels grouped
+by what they are, facts, and what's been ignored. Every tile and card says
+why it's there. A channel is **Get**, **Ask** or **Ignore**
+(`CreatorChannel::Rule`); their own start on Get, all others on Ask, and one
+a person set is never changed. Channels already followed are recognised and
+left as they are.
+
+**Downloads** (`Creators::Acquirer`). Two things are fetched: what someone
+picks on the page, whatever it is, and what's new on the channels on Get —
+if the evidence is sure of it, its length is known and it isn't a full
+stream (nor a Short, unless the creator says so). A channel on Get starts
+from when it was included, or as far back as was asked for, with the size
+said first; their own start from when the creator was added. A channel the
+household follows is left to its own rules. Files go through the same
+downloader into the same folders (`Youtube::Tracker#fetch_for`), as rows
+whose source is `creator`: the channel's poll and keep-last rule leave them
+alone. A channel folder made only for this (`channels.for_creator`) isn't
+in the channel list until someone follows it.
+
+Each creator has a disk budget, 100 GB to start with (`Creators::Budget`).
+A video is sized by its length, at the rate this household's own downloads
+have run to. When one doesn't fit, the ones finished longest ago are
+deleted to make room; one nobody has finished, one someone is partway
+through and one marked to keep never are. If that isn't enough, nothing is
+deleted and it waits, and the page says so.
+
+**Being told** (`Creators::Verdicts`). "Bad match" is on every tile, on a
+selection and under the video where it's watched. It asks why, because the
+answers teach different things: *not them* and *only mentions them* say who
+it is; *a poor edit* and *not my kind of thing* say what's wanted; *seen it
+already* says neither, and *never this channel* ignores the channel. It
+counts at once, offers to say the same of others like it (alike by channel,
+length, evidence and the title's rarer words), and deletes the file if
+Stream fetched it, kept or not. Undo puts all of it back and downloads the
+file again. A few videos it would learn most from are asked about at the
+top of the page: the least sure, a channel at a time.
+
+**Learning** (`Creators::Teacher`). Each creator has two small models of
+their own — whether it's them, and whether it's wanted — logistic
+regressions over the same readable features (`Creators::Features`), trained
+in this process. What someone picks or watches to the end is a quieter yes.
+One needs four of each side to start, and tries again every five verdicts.
+A new version is measured on verdicts held out of its training, by the
+share right on each side averaged, and takes over only when that beats
+having no model, is at least 70%, and does no worse than the one in use on
+what's been said since. One in use that does worse than nothing stands
+down. A model sets videos aside (under a quarter likely), takes back being
+sure, and after thirty examples at 90% can make one sure; it never
+overrides what someone said. What it hides is under Ignored with its
+reason, and bringing one back is a verdict too. The Learning tab shows how
+often Stream was right before being told, month by month, each model's
+held-out accuracy against having none, and what it leans on.
+
+Measured on the labelled real videos: of seven creators with enough
+labels on both sides, the held-out model beat the evidence for five and
+passed the 70% bar for three (Asmongold 72% against 43%, Dan Gheesling 84%
+against 69%, Dream 85% against 83%). Of 46 videos those three would have
+hidden, 43 rightly. The labels are few, and one person's.
+
+**Watching** (`Creators::Feed`). What's in the library that a creator is
+in, whoever fetched it and whichever channel it's on, newest first, by
+what it is and whether it's been watched. Finding and choosing is an
+admin's; watching is everyone's. A creator exists for a profile once
+there's a video of theirs it may see (`Viewing::Access`), and a kid's page
+of one has no links out. Following is per profile: a row on Home of what it
+hasn't seen, less what its subscriptions show already, and a push when
+something arrives, unless a channel it subscribes to says so. An admin is
+told once, in the bell, of a channel of theirs that's turned up since the
+first search. They're found by any name they go by, on the web, on both TV
+apps and over MCP (`creator_videos`).
+
+**Moments** (`Creators::Moments`). Three channels cut the same bit of the
+same stream, and one is enough. Before anything is downloaded there's only
+what they say: the day of the stream, read from a title or description
+(`Creators::StreamDate`; posts within four days of each other when neither
+says), and titles that agree on more than one telling word. That's a guess,
+so it only stops a second cut from being downloaded by itself; anyone can
+still pick it. Nobody cuts the same moment twice, so a guess that would put
+two of one channel's together is taken for a series. Once two are in the
+library their sound decides (`Creators::Sound`, Chromaprint, as for a
+season's intro): 40% of the shorter one in the longer, at least fifteen
+seconds. Each pair is compared once (`CreatorComparison`), and a wrong
+guess is taken apart. Only what was heard is folded together to watch, and
+no file is deleted for it: *seen it already* does that. The one kept is a
+preferred editor's (the star on a channel), then their own channel's, then
+what's more to the household's taste, then the longer.
+
+Tried on real clips in December 2026: two channels' cuts of one bit shared
+80% of their sound, and the 27 other pairs among eight clips at most 7%.
+Copies made from real clips kept 93% after jump cuts, 95% with music
+underneath and 50% sped up by a twentieth; cutting two seconds in every
+seven left 35%, which is missed. Of about 1,600 of Northernlion's videos
+titles made eight pairs. Two of those could be listened to: one was the
+same, and one wasn't. One true pair is not many.
+
+**By ear** (`Creators::Voice`). An unsure guest spot is settled by whether
+they can be heard in it. think's speech engine turns a few seconds of
+speech into a voiceprint; a creator's is the middle of up to 240 pieces from
+three to six of their own videos in the library, and has to be the one
+voice in at least three of them. An unsure video is heard as forty
+four-second pieces from all through it: from the library when it's there,
+and otherwise from a copy of its sound alone, five a day per creator, kept
+in the cache folder for as long as it takes to listen. When 15% of the
+pieces are theirs it's sure, with that as its reason. Not hearing them says
+nothing, and talk about them is never listened to, since it plays their
+clips. A refusal from YouTube ends the day's listening, and the Learning tab
+says so.
+
+Measured with the same model in December 2026: learned from any three or
+more of six real clips, the voice was found in every other one, in 16% of
+the pieces at the least. Twenty-six strangers reading aloud were never
+taken for that creator, and none of 650 pairs of them for each other. That
+is one creator, and quiet readers rather than a loud podcast. The code has
+run against a stand-in that answers as think does, not yet against think.
+
+**The household's models** (`Creators::ModelJudge`) are asked only about
+what the evidence leaves unsure, through think, and answer only with how
+likely they think it is. The answer moves a video within the unsure range
+or sets it aside; it can't make one sure, until it's been measured on
+videos people have judged. Without think those wait, marked "Not judged
+yet". This has been tested against stubs, not yet against real models.
+
+**Roles.** Every channel and video found has one (`Creators::Role`):
+official, clips, full stream, guest, about them, unrelated. "Clips" is cut
+from what they made. "About them" is somebody else talking.
+
+**Evidence before models.** `Creators::Evidence` reads only what a person
+could check: whether a video links to their channel or accounts, whether
+the title names them, and what share of its channel's last uploads do
+either (at 60% it's a channel about them). A name is worth what it's worth:
+`Subject::Name` carries how many others of note have it, so "Northernlion"
+in a title is him, "Ludwig" is a question, and "Dream" is nothing without
+something else to agree with it. A name that couldn't be checked counts as
+shared. The order of a title matters too: "Jerma talks about X" is a clip
+of Jerma; "X talks about Jerma" isn't.
+
+**Sure, unsure, no.** At 0.85 a video is sure, and only a sure one is ever
+fetched without being picked. From 0.4 it waits for a person. Three hours,
+or a channel's own word for a VOD, makes it a full stream, which is never
+fetched by itself.
+
+**Measured, not assumed.** `spec/fixtures/creators` holds ten creators'
+search results and channel feeds as YouTube gave them in December 2026,
+each video labelled by reading its title and channel.
+`bin/rails creators:evaluate` scores the rules on them and the spec holds
+them to 95% of sure picks being right. The rules were written against
+Northernlion, Ludwig and Dream. On the first two creators held back that
+gave it anything to be sure of, it got 25 of 27 (93%, a miss); the
+word-order rule came from that. Three more, never seen before (Vinny,
+Asmongold, Sodapoppin), then scored 33 of 33. Those are small numbers, and
+the labels are one reader's: what people say on the page is the test that
+counts.
 
 ## 6. Pillar 2 — Playback
 

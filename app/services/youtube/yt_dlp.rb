@@ -56,6 +56,13 @@ module Youtube
       raise Error, "yt-dlp's answer wasn't JSON"
     end
 
+    # A listing says when each was posted only as YouTube's page does ("3
+    # weeks ago"), and only when asked to.
+    WITH_DATES = %w[--extractor-args youtubetab:approximate_date].freeze
+
+    sig { params(entry: T::Hash[String, T.untyped]).returns(T.nilable(Time)) }
+    def self.posted_at(entry) = entry["timestamp"].is_a?(Numeric) ? Time.zone.at(entry["timestamp"]).to_time : nil
+
     MISSING_TAB = /does not have a .* tab|not exist|404/i
 
     # One tab of a channel, listed. A channel with no Shorts or no streams
@@ -73,7 +80,9 @@ module Youtube
     # line. nil when it wrote nothing; an error when it wrote outside `within`.
     sig { params(result: ToolRunner::Result, within: String).returns(T.nilable(String)) }
     def self.written_path(result, within:)
-      path = result.stdout.lines.map(&:strip).reject(&:empty?).last
+      # A tool's output is bytes. As text, it's the same name as the one a row
+      # keeps; as bytes, any name past ASCII would look like another file.
+      path = result.stdout.dup.force_encoding(Encoding::UTF_8).lines.map(&:strip).reject(&:empty?).last
       return nil if path.nil?
       raise Error, "yt-dlp wrote outside its folder" unless Media::SafePath.within?(path, within)
 

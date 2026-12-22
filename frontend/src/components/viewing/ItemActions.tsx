@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, Clock, ClockCheck, Eye, EyeOff, ListEnd, ListPlus, PictureInPicture2, Play, RefreshCw, Tv, UserRound } from "lucide-react";
@@ -21,6 +21,9 @@ export type ActionItem =
   | (Pick<VideoCard, "kind" | "id" | "title" | "watched"> & { channel?: { id: string; title: string } | null; images?: VideoCard["images"] })
   | Pick<ClipCard, "kind" | "id" | "title" | "watched">;
 
+/** What the page a card is on can do to it, after the rest. */
+export type MoreActions = (close: () => void) => ReactNode;
+
 function itemName(item: ActionItem): string {
   if (item.kind === "episode") return [item.show?.title, item.code].filter(Boolean).join(" ") || (item.title ?? "this episode");
   return item.title;
@@ -30,7 +33,7 @@ function itemName(item: ActionItem): string {
  * The "…" on a card: what can be done to this item, scoped to it — Mark
  * watched on a show marks every episode, on an episode just that one.
  */
-export function ItemActions({ item, className }: { item: ActionItem; className?: string }) {
+export function ItemActions({ item, more, className }: { item: ActionItem; more?: MoreActions; className?: string }) {
   // Shown on hover or focus where there's a pointer; always on a touch screen.
   return (
     <ActionMenu
@@ -40,7 +43,12 @@ export function ItemActions({ item, className }: { item: ActionItem; className?:
         className,
       )}
     >
-      {(close) => <ItemActionList item={item} close={close} />}
+      {(close) => (
+        <>
+          <ItemActionList item={item} close={close} />
+          {more?.(close)}
+        </>
+      )}
     </ActionMenu>
   );
 }

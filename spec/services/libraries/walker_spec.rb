@@ -84,4 +84,35 @@ RSpec.describe Libraries::Walker do
     # 41 lookups at 20 ms each one after another is 0.82 s.
     expect(took).to be < 0.4
   end
+
+  it "lists a folder's subfolders a few at a time too" do
+    40.times { |i| touch(format("Show %02d/E01.mkv", i)) }
+    allow(Dir).to receive(:children).and_wrap_original do |original, path|
+      sleep 0.02
+      original.call(path)
+    end
+
+    started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    expect(walk(described_class.new(root, skip: ->(_) { false })).size).to eq(40)
+    took = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
+
+    # 41 listings at 20 ms each one after another is 0.82 s.
+    expect(took).to be < 0.4
+  end
+
+  it "neither lists a folder it skips nor follows a link to one" do
+    touch("Show/E01.mkv")
+    touch("@eaDir/thumb.mkv")
+    File.symlink(File.join(root, "Show"), File.join(root, "Again"))
+    listed = []
+    allow(Dir).to receive(:children).and_wrap_original do |original, path|
+      listed << File.basename(path)
+      original.call(path)
+    end
+
+    found = walk(described_class.new(root, skip: ->(name) { name == "@eaDir" }))
+
+    expect(found).to eq([ "Show/E01.mkv" ])
+    expect(listed).not_to include("@eaDir", "Again")
+  end
 end

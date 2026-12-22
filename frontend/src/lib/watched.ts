@@ -10,6 +10,8 @@ const MOVED = [
   keys.clips.all,
   keys.home.all,
   keys.subscriptions.all,
+  keys.creators.list(),
+  keys.creators.feeds(),
   keys.playlists.all,
   keys.collections.all,
   keys.people.all,

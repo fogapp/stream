@@ -361,6 +361,26 @@ struct ChannelDetail: Decodable {
     let videos: [Card]
 }
 
+/// Someone whose videos the household has, on whichever channels
+/// (PROPOSAL §5.6).
+struct CreatorFeed: Decodable {
+    let id: String
+    let name: String
+    let bio: String?
+    let avatar: Artwork?
+    let banner: Artwork?
+    let followed: Bool
+    /// How many videos there are of each kind (Creators::Role).
+    let roles: [String: Int]
+
+    /// In the order the web has them.
+    static let kinds: [(key: String, label: String)] = [
+        ("official", "Official"), ("clips", "Clips"), ("full_stream", "Full streams"), ("guest", "Guest"), ("about", "About them"),
+    ]
+
+    var kinds: [(key: String, label: String)] { Self.kinds.filter { (roles[$0.key] ?? 0) > 0 } }
+}
+
 struct VideoDetail: Decodable {
     let id: String
     let title: String
@@ -412,13 +432,14 @@ struct SearchResults: Decodable {
     var people: [Person]?
     var collections: [Named]?
     var channels: [Named]?
+    var creators: [Named]?
     var videos: [Card]?
     var said: [Said]?
     var clips: [Card]?
 
     var isEmpty: Bool {
         movies.isEmpty && shows.isEmpty && episodes.isEmpty && (people ?? []).isEmpty && (collections ?? []).isEmpty
-            && (channels ?? []).isEmpty && (videos ?? []).isEmpty && (said ?? []).isEmpty && (clips ?? []).isEmpty
+            && (channels ?? []).isEmpty && (creators ?? []).isEmpty && (videos ?? []).isEmpty && (said ?? []).isEmpty && (clips ?? []).isEmpty
     }
 }
 

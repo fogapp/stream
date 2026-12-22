@@ -6,7 +6,8 @@ module Youtube
   # beyond the newest N are deleted — never a file Stream didn't fetch,
   # never one someone marked to keep, never one someone is partway through,
   # never outside the download folder. A kept download doesn't count
-  # towards the N: the channel keeps its newest N besides.
+  # towards the N: the channel keeps its newest N besides. Nor does one
+  # found for a creator, whose own budget decides (PROPOSAL §5.6).
   class Retention
     extend T::Sig
 
@@ -18,27 +19,16 @@ module Youtube
     sig { void }
     def call
       keep = @channel.keep_last
-      root = @channel.library&.download_root
-      return if keep.nil? || root.nil?
+      return if keep.nil?
 
-      done = @channel.youtube_downloads.where(state: YoutubeDownload::State::Done.serialize, kept: false).to_a
+      done = @channel.youtube_downloads.where(state: YoutubeDownload::State::Done.serialize, kept: false)
+        .where.not(source: YoutubeDownload::Source::Creator.serialize).to_a
       dates = Video.unscoped.where(channel_id: @channel.id, youtube_id: done.map(&:youtube_id)).pluck(:youtube_id, :upload_date).to_h
       ordered = done.sort_by { |row| [ dates[row.youtube_id] || Date.new(1970), row.created_at ] }.reverse
-      removed = ordered.drop(keep).count { |row| remove(row, root) }
-      ScanLibraryJob.perform_later(@channel.library_id, File.join(root, @channel.folder)) if removed.positive?
+      Removal.rescan(ordered.drop(keep).select { |row| !being_watched?(row) && Removal.call(row) })
     end
 
     private
-
-    sig { params(row: YoutubeDownload, root: String).returns(T::Boolean) }
-    def remove(row, root)
-      path = row.path
-      return false if path.nil? || !Media::SafePath.within?(path, root) || being_watched?(row)
-
-      DownloadFiles.delete(path)
-      row.update!(state: YoutubeDownload::State::Removed.serialize, finished_at: Time.current)
-      true
-    end
 
     sig { params(row: YoutubeDownload).returns(T::Boolean) }
     def being_watched?(row)

@@ -70,6 +70,27 @@ RSpec.describe "YouTube pull" do
       expect(channel.youtube_downloads.pluck(:youtube_id)).to contain_exactly("aaaaaaaaaaa", "bbbbbbbbbbb", "ccccccccccc")
     end
 
+    it "looks past a video fetched some other way, whose older neighbours it hasn't seen, until it has" do
+      channel = Channel.create!(household: household, library: library, folder: "TC", title: "TC", youtube_id: channel_id, tracked: true,
+        skip_shorts: true, skip_live: true, last_polled_at: 1.day.ago)
+      YoutubeDownload.create!(household: household, channel: channel, youtube_id: "ddddddddddd", title: "Polled")
+      picked = YoutubeDownload.create!(household: household, channel: channel, youtube_id: "bbbbbbbbbbb", title: "Picked", source: "creator",
+        polled: false)
+      listing = ->(*letters) { channel_json(entries: letters.map { |letter| { "id" => letter * 11, "title" => letter } }) }
+      allow(Youtube::YtDlp).to receive(:json).and_return(listing.call("a", "b", "c", "d", "e"))
+
+      Youtube::Poller.new(channel).call
+      expect(channel.youtube_downloads.pluck(:youtube_id)).to contain_exactly("a" * 11, "b" * 11, "c" * 11, "d" * 11)
+      expect(picked.reload).to have_attributes(polled: true, source: "creator")
+
+      # Reached now, it's where the next poll stops, like any other.
+      channel.youtube_downloads.where(youtube_id: "a" * 11).delete_all
+      allow(Youtube::YtDlp).to receive(:json).and_return(listing.call("f", "b", "g"))
+      Youtube::Poller.new(channel).call
+      expect(channel.youtube_downloads.pluck(:youtube_id)).to include("f" * 11)
+      expect(channel.youtube_downloads.pluck(:youtube_id)).not_to include("g" * 11)
+    end
+
     it "takes over a folder of the channel's name put there by hand, rather than starting a second channel beside it" do
       by_hand = Channel.create!(household: household, library: library, folder: "Technology Connections", title: "Technology Connections")
       claimed = Channel.create!(household: household, library: library, folder: "TC", title: "TC", youtube_id: "UC#{'x' * 22}")
@@ -142,7 +163,7 @@ RSpec.describe "YouTube pull" do
       tracker = described_class.new(household)
 
       row = tracker.download(preview).sole
-      expect(row).to have_attributes(state: "queued", kept: true, by_hand: true)
+      expect(row).to have_attributes(state: "queued", kept: true, by_hand: true, source: "hand", polled: false)
       expect(row.channel).to have_attributes(title: "Technology Connections", tracked: false)
 
       row.update!(state: "done", path: "/x.mp4")
@@ -236,6 +257,23 @@ RSpec.describe "YouTube pull" do
         "20240131 - Dishwashers [Ql7w1yX7hbI].mp4" ])
     end
 
+    # A tool's output is bytes: this name came back unequal to itself, and the
+    # fresh file was deleted as the old copy.
+    it "keeps the file it fetched again when its name isn't plain ASCII" do
+      path = File.join(root, "TC", "He is losing it ｜ Café [Ql7w1yX7hbI].mp4")
+      allow(Youtube::YtDlp).to receive(:download) do
+        FileUtils.mkdir_p(File.dirname(path))
+        File.write(path, "fresh")
+        ToolRunner::Result.new(status: 0, stdout: "#{path}\n".b, stderr: "")
+      end
+      2.times do
+        download.reload.fetch_again!
+        DownloadVideoJob.perform_now(download.id)
+      end
+      expect(File.exist?(path)).to be(true)
+      expect(download.reload).to have_attributes(state: "done", path: path)
+    end
+
     it "keeps the new sidecars when only the container changed" do
       folder = File.join(root, "TC")
       old = File.join(folder, "Dishwashers [Ql7w1yX7hbI].mkv")
@@ -312,6 +350,22 @@ RSpec.describe "YouTube pull" do
       described_class.new(channel).call
 
       expect(rows.map { |row| row.reload.state }).to eq(%w[done removed done])
+    end
+
+    it "leaves what was found for a creator to the creator's budget, and doesn't count it" do
+      channel = Channel.create!(household: household, library: library, folder: "TC", title: "TC", youtube_id: channel_id, keep_last: 1)
+      rows = { "aaaaaaaaaaa" => "channel", "bbbbbbbbbbb" => "channel", "ccccccccccc" => "creator" }.each_with_index.map do |(id, source), index|
+        path = File.join(root, "TC", "#{id}.mp4")
+        FileUtils.mkdir_p(File.dirname(path))
+        File.write(path, "v")
+        Video.create!(household: household, library: library, channel: channel, title: id, youtube_id: id, upload_date: Date.new(2022 + index),
+          source: "info_json")
+        YoutubeDownload.create!(household: household, channel: channel, youtube_id: id, state: "done", path: path, source: source)
+      end
+
+      described_class.new(channel).call
+
+      expect(rows.map { |row| row.reload.state }).to eq(%w[removed done done])
     end
 
     it "takes only the sidecars yt-dlp wrote, and nothing a row points at outside the folder" do

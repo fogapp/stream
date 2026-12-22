@@ -2,6 +2,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tansta
 import { useParams, useSearchParams } from "react-router-dom";
 import { Bell, BellRing, ExternalLink, UserRound } from "lucide-react";
 import { api } from "@/api/client";
+import { VIDEO_GRID } from "@/lib/grids";
 import { keys } from "@/lib/queryKeys";
 import { ArtworkImage } from "@/components/viewing/ArtworkImage";
 import { Description } from "@/components/viewing/Description";
@@ -27,8 +28,6 @@ const FILTERS = [
   { key: "unwatched", label: "Unwatched" },
 ] as const;
 type Sort = (typeof SORTS)[number]["key"];
-
-export const VIDEO_GRID = "grid grid-cols-1 gap-x-4 gap-y-6 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4";
 
 /** A channel (PROPOSAL §5.4): banner, avatar, what it's about, and its videos. */
 export function ChannelDetail() {

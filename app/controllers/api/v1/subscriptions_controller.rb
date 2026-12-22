@@ -24,6 +24,7 @@ module Api
       def create
         channel = Viewing::Access.channels(Channel.all).find(params.require(:channel_id))
         ChannelSubscription.find_or_create_by!(profile: current_profile!, channel: channel)
+        channel.update!(for_creator: false) if channel.for_creator
         render json: { subscribed: true }
       rescue ActiveRecord::RecordNotUnique
         render json: { subscribed: true }

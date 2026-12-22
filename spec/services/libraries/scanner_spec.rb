@@ -216,6 +216,59 @@ RSpec.describe Libraries::Scanner do
     expect(missing.reload).to have_attributes(state: "discovered", missing_since: nil)
   end
 
+  # A batch at a time, a folder whole: the same answer as all at once.
+  describe "comparing a few folders at a time" do
+    before { stub_const("#{described_class}::BATCH", 2) }
+
+    let(:root) do
+      build_root(
+        "Alien/Alien.mkv" => "h264_aac.mp4", "Heat/Heat.mkv" => "h264_aac.mp4",
+        "Show/Season 1/e1.mkv" => "h264_aac.mp4", "Show/Season 1/e2.mkv" => "h264_aac.mp4",
+        "Show/Season 1/e3.mkv" => "h264_aac.mp4", "Show/extra.mkv" => "h264_aac.mp4", "top.mkv" => "h264_aac.mp4"
+      )
+    end
+    let(:library) { create_library(household: household, roots: root) }
+
+    it "finds every file once, and fetches only the rows of the batch's folders" do
+      expect(scan(library).to_h).to include("seen" => 7, "added" => 7)
+      MediaFile.where(library: library).update_all(state: "probed")
+      settle_library_roots!
+
+      reads = count_queries(matching: /SELECT .*media_files.*IN \(/) { expect(scan(library).to_h).to include("seen" => 7, "changed" => 0) }
+
+      expect(reads.size).to be > 1
+      expect(MediaFile.where(library: library).pluck(:state).uniq).to eq([ "probed" ])
+    end
+
+    it "marks missing what's gone from a folder it listed, and everything in a folder that's gone" do
+      scan(library)
+      FileUtils.rm(File.join(root, "Show/Season 1/e2.mkv"))
+      FileUtils.rm_rf(File.join(root, "Heat"))
+      settle_library_roots!
+
+      expect(scan(library).missing).to eq(2)
+      expect(MediaFile.where(library: library, state: "missing").pluck(:path).map { |path| path.delete_prefix(root) })
+        .to contain_exactly("/Show/Season 1/e2.mkv", "/Heat/Heat.mkv")
+    end
+
+    # Batches written before the share dropped mark nothing missing: that
+    # waits for the end of the walk, which never comes.
+    it "marks nothing missing when the root goes from under the walk after some batches" do
+      scan(library)
+      MediaFile.where(library: library).update_all(state: "probed")
+      allow(Dir).to receive(:children).and_call_original
+      allow(Dir).to receive(:children).with(File.join(root, "Show")).and_raise(Errno::ENOENT)
+      allow(Dir).to receive(:children).with(root).and_wrap_original do |original, path|
+        listed = original.call(path)
+        allow(Dir).to receive(:children).with(root).and_return([]) # gone by the time it's looked at again
+        listed
+      end
+
+      expect { scan(library) }.to raise_error(described_class::RootUnavailable, /went from under/)
+      expect(MediaFile.where(library: library).pluck(:state).uniq).to eq([ "probed" ])
+    end
+  end
+
   it "refuses to trust a root that reads as empty while files are known there" do
     root = build_root("a.mp4" => "h264_aac.mp4")
     library = create_library(household: household, roots: root)

@@ -2,8 +2,8 @@
 # frozen_string_literal: true
 
 # "New episode of Severance" (PROPOSAL §7.4): tells each profile, on its
-# own ntfy topic, what's arrived in a show it's watching or a channel it
-# subscribes to. Run a few minutes after the first file lands, so a
+# own ntfy topic, what's arrived in a show it's watching, a channel it
+# subscribes to, or from a creator it follows (§5.6). Run a few minutes after the first file lands, so a
 # season arriving at once is one message; each thing is told once.
 class NotifyArrivalsJob < ApplicationJob
   extend T::Sig
@@ -25,6 +25,7 @@ class NotifyArrivalsJob < ApplicationJob
     case kind
     when "show" then show(base, id)
     when "channel" then channel(base, id)
+    when "creator" then creator(base, id)
     end
   end
 
@@ -67,6 +68,40 @@ class NotifyArrivalsJob < ApplicationJob
       message = fresh.size == 1 ? T.cast(fresh.first, Video).title : "#{fresh.size} new videos"
       tell(base, profile, "New from #{channel.title}", message, "/channel/#{channel.id}", fresh)
     end
+  end
+
+  sig { params(base: String, creator_id: String).void }
+  def creator(base, creator_id)
+    creator = Creator.unscoped.find_by(id: creator_id)
+    return if creator.nil?
+
+    theirs = Creators::Feed.theirs(CreatorVideo.unscoped.where(creator_id: creator.id)).select(:youtube_id)
+    arrived = Video.unscoped.where(household_id: creator.household_id, youtube_id: theirs)
+      .where(id: Edition.where(playable_type: "Video", created_at: FRESH.ago..).select(:playable_id)).order(upload_date: :desc).to_a
+    return if arrived.empty?
+
+    followers = CreatorFollow.where(creator_id: creator.id).select(:profile_id)
+    Profile.unscoped.where(id: followers, notify_subscriptions: true).where.not(ntfy_topic: [ nil, "" ]).find_each do |profile|
+      # A channel it subscribes to says so itself.
+      subscribed = profile.channel_subscriptions.pluck(:channel_id).to_set
+      items = permitted(profile, arrived.reject { |video| subscribed.include?(video.channel_id) })
+      fresh = items.empty? ? [] : untold(profile, items)
+      next if fresh.empty?
+
+      message = fresh.size == 1 ? T.cast(fresh.first, Video).title : "#{fresh.size} new videos"
+      tell(base, profile, "New from #{creator.name}", message, "/creator/#{creator.id}", fresh)
+    end
+  end
+
+  # What a restricted profile may see of them: they turn up on channels
+  # nobody chose for it.
+  sig { params(profile: Profile, videos: T::Array[Video]).returns(T::Array[Video]) }
+  def permitted(profile, videos)
+    previous = Current.profile
+    Current.profile = profile
+    Viewing::Access.permitted(videos)
+  ensure
+    Current.profile = previous
   end
 
   sig { params(profile: Profile, items: T::Array[T.any(Episode, Video)]).returns(T::Array[T.any(Episode, Video)]) }

@@ -7,7 +7,7 @@ const keysOf = (entries: { key: string }[]) => entries.map(({ key }) => key);
 describe("visibleNav", () => {
   it("offers an admin everything the household has turned on", () => {
     expect(keysOf(visibleNav({ role: "admin" }, { kind: "standard" }, { baseball: true, basketball: true, offline: true }))).toEqual([
-      "live", "baseball", "basketball", "subscriptions", "collections", "playlists", "downloads",
+      "live", "baseball", "basketball", "subscriptions", "creators", "collections", "playlists", "downloads",
       "needs_match", "stats", "playback", "activity", "notifications", "settings",
     ]);
   });
@@ -20,7 +20,7 @@ describe("visibleNav", () => {
   });
 
   it("gives a kid profile the watching, not the running — even an admin's", () => {
-    expect(keysOf(visibleNav({ role: "admin" }, { kind: "kid" }, none))).toEqual(["live", "subscriptions", "collections", "playlists", "notifications"]);
+    expect(keysOf(visibleNav({ role: "admin" }, { kind: "kid" }, none))).toEqual(["live", "subscriptions", "creators", "collections", "playlists", "notifications"]);
   });
 
   it("leaves out what waits on a feature that's off", () => {

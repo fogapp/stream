@@ -2,14 +2,14 @@
 # frozen_string_literal: true
 
 module Libraries
-  # Notices what has arrived in a library between hourly scans (PROPOSAL
+  # Notices what has arrived in a library between full scans (PROPOSAL
   # §5.1). The NAS sends no change events, but a folder's mtime moves when
   # something is added to it, so listing the top of each root — and, in a
   # shows library, each show's folders — finds where to look in a second or
   # two where a full walk takes minutes. Each folder that changed gets a
   # targeted scan of just that folder.
   #
-  # What this can't see is left to the hourly scan: a file replaced deep
+  # What this can't see is left to the full scan (every six hours): a file replaced deep
   # inside a folder, a copy that puts a folder's old mtime back, and
   # anything removed (missing is never urgent).
   class ChangeDetector
@@ -50,7 +50,7 @@ module Libraries
 
     # Records what the root holds now and returns what changed in it. The
     # first look at a root only records: everything there is "new" to it,
-    # and the hourly scan already knows it.
+    # and the full scan already knows it.
     sig { params(root: String).returns(T::Array[String]) }
     def reconcile(root)
       current = list(root)

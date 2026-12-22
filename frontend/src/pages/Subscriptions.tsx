@@ -7,7 +7,7 @@ import { PageHeader } from "@/components/layout/PageHeader";
 import { ArtworkImage } from "@/components/viewing/ArtworkImage";
 import { VideoTile } from "@/components/viewing/VideoTile";
 import { EmptyState, QueryState } from "@/components/ui/PageState";
-import { VIDEO_GRID } from "@/pages/ChannelDetail";
+import { VIDEO_GRID } from "@/lib/grids";
 import type { SubscriptionsFeed } from "@/types";
 
 /**

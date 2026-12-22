@@ -16,7 +16,7 @@ export function TvSearch() {
     enabled: term.length >= 2,
   });
   const found = results.data;
-  const nothing = found && !found.movies.length && !found.shows.length && !found.episodes.length && !found.videos.length;
+  const nothing = found && !found.movies.length && !found.shows.length && !found.episodes.length && !found.videos.length && !found.creators.length;
 
   return (
     <TvShell>
@@ -26,7 +26,7 @@ export function TvSearch() {
           data-tv-autofocus
           type="search"
           aria-label="Search"
-          placeholder="Search films, shows, episodes and videos"
+          placeholder="Search films, shows, episodes, videos and creators"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           className="h-16 w-full max-w-3xl rounded-[var(--radius-card)] border border-border bg-input px-6 text-2xl text-foreground"
@@ -55,6 +55,11 @@ export function TvSearch() {
                   title={episode.show?.title ?? episode.code}
                   detail={[episode.code, episode.title].filter(Boolean).join(" · ")}
                 />
+              ))}
+            </Row>
+            <Row title="Creators">
+              {found.creators.map((creator) => (
+                <TvCard key={creator.id} wide to={`/tv/creator/${creator.id}`} image={creator.image} title={creator.title} />
               ))}
             </Row>
             <Row title="Videos">

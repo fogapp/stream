@@ -106,6 +106,17 @@ struct SearchView: View {
                 }
             }
         }
+        if let creators = found.creators, !creators.isEmpty {
+            CardRow(title: "Creators") {
+                ForEach(creators) { creator in
+                    RouteLink(Route.creator(creator.id)) {
+                        Focused { ChannelCircle(title: creator.title, detail: nil, avatar: creator.image, focused: $0) }
+                    }
+                    .buttonStyle(.streamCard)
+                    .accessibilityLabel(creator.title)
+                }
+            }
+        }
         if let videos = found.videos, !videos.isEmpty {
             CardRow(title: "Videos") { ForEach(videos) { CardLink(card: $0, style: .video) } }
         }

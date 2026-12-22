@@ -60,7 +60,7 @@ module Youtube
       format = "bv*[vcodec^=avc1][height<=#{height}]+ba[acodec^=mp4a]/b[vcodec^=avc1][height<=#{height}]/" \
                "bv*[height<=#{height}]+ba[acodec=opus]/bv*[height<=#{height}]+ba/b[height<=#{height}]/b"
       # A video someone asked for is fetched whatever the channel's rules say.
-      rules = !@download.by_hand
+      rules = @download.by_the_channels_rules?
       filters = rules && @channel.skip_live ? [ "--match-filters", LIVE_FILTER ] : []
       since = rules && @channel.backfill_by_date? && @channel.backfill_since ? [ "--dateafter", T.must(@channel.backfill_since).strftime("%Y%m%d") ] : []
       # A row with a path was fetched before: this is fetching it again.
@@ -85,6 +85,8 @@ module Youtube
     sig { params(previous: String, path: String, root: String).void }
     def replaced(previous, path, root)
       return unless Media::SafePath.within?(previous, root)
+      # Spelled another way (case, accents), on a disk that sees no difference.
+      return if File.identical?(previous, path)
 
       same_name = previous.delete_suffix(File.extname(previous)) == path.delete_suffix(File.extname(path))
       same_name ? FileUtils.rm_f(previous) : DownloadFiles.delete(previous)

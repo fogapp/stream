@@ -2,7 +2,7 @@
 # frozen_string_literal: true
 
 module Artworks
-  # A tracked channel's avatar and banner, from YouTube's image hosts
+  # A tracked channel's or a creator's avatar and banner, from YouTube's image hosts
   # (PROPOSAL §5.4) — only those hosts, whatever URL yt-dlp reported.
   class YoutubeImages
     extend T::Sig
@@ -29,12 +29,12 @@ module Artworks
       raise Refused, "not a URL"
     end
 
-    # Renders a channel's pictures, or an identified video's thumbnail, from
+    # Renders a channel's or creator's pictures, or an identified video's thumbnail, from
     # YouTube for the kinds nothing on disk has already pictured.
-    sig { params(owner: T.any(Channel, Video)).void }
+    sig { params(owner: T.any(Channel, Video, Creator)).void }
     def self.sync(owner)
       wanted = case owner
-      when Channel then { Artwork::Kind::Profile => owner.avatar_url, Artwork::Kind::Backdrop => owner.banner_url }
+      when Channel, Creator then { Artwork::Kind::Profile => owner.avatar_url, Artwork::Kind::Backdrop => owner.banner_url }
       when Video then { Artwork::Kind::Thumb => owner.thumbnail_url }
       else T.absurd(owner)
       end

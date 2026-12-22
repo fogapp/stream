@@ -290,7 +290,7 @@ RSpec.describe "Catalog", type: :request do
       get "/api/v1/home", headers: headers
 
       expect(json["layout"].map { |hub| hub["key"] }).to eq([
-        "continue_watching", "next_up", "recently_added:#{channels.id}", "recently_added:#{tv.id}", "subscriptions",
+        "continue_watching", "next_up", "recently_added:#{channels.id}", "recently_added:#{tv.id}", "subscriptions", "creators",
         "recently_added:#{movies.id}", "on_this_day"
       ])
     end
@@ -303,13 +303,17 @@ RSpec.describe "Catalog", type: :request do
       patch "/api/v1/home", params: { order: [ library_key ], hidden: [ "next_up" ] }, headers: headers, as: :json
 
       expect(json["hubs"].map { |hub| hub["key"] }).to eq([ library_key, "continue_watching" ])
-      expect(json["layout"].map { |hub| [ hub["key"], hub["hidden"] ] }).to eq([ [ library_key, false ], [ "continue_watching", false ], [ "next_up", true ], [ "subscriptions", false ], [ "on_this_day", false ] ])
+      expect(json["layout"].map { |hub| [ hub["key"], hub["hidden"] ] }).to eq([ [ library_key, false ], [ "continue_watching", false ], [ "next_up", true ], [ "subscriptions", false ], [ "creators", false ], [ "on_this_day", false ] ])
       expect(profile.reload.home_layout).to eq("order" => [ library_key ], "hidden" => [ "next_up" ])
     end
 
     it "drops a dismissed card" do
       heat = movie("Heat")
       WatchState.create!(profile: profile, playable: heat, position_seconds: 900, duration_seconds: 3600, last_watched_at: 1.hour.ago)
+
+      # Seen first, as it is when its X is pressed: the page is cached by then.
+      get "/api/v1/home", headers: headers
+      expect(json["hubs"].map { |hub| hub["key"] }).to include("continue_watching")
 
       post "/api/v1/watch_states/hide", params: { playable_type: "movie", playable_id: heat.id }, headers: headers
       get "/api/v1/home", headers: headers

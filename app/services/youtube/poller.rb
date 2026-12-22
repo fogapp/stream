@@ -31,14 +31,19 @@ module Youtube
       # backfill doesn't fetch them a second time.
       Identifier.new(@channel).call
       known = known_ids
+      passed = @channel.youtube_downloads.where(polled: false).pluck(:youtube_id).to_set
       backfill = @channel.last_polled_at.nil?
+      reached = T.let([], T::Array[String])
       tabs.each do |tab|
         queued = 0
         entries(youtube_id, tab).each do |entry|
           id = entry["id"].to_s
           # A tab lists newest first: past the first known video is old news.
-          break if !backfill && known.include?(id)
+          # One fetched some other way isn't: what's older than it may not
+          # have been seen. Now it's been reached, the next poll stops here.
+          break if !backfill && known.include?(id) && passed.exclude?(id)
           break if backfill && queued == wanted_from_backfill
+          reached << id if passed.include?(id)
           next if known.include?(id)
           # Not recorded: a video the filter passes over is looked at again
           # only if it's newer than what's known, so a changed filter
@@ -50,6 +55,7 @@ module Youtube
           queued += 1
         end
       end
+      @channel.youtube_downloads.where(youtube_id: reached).update_all(polled: true) if reached.any?
       @channel.update!(last_polled_at: Time.current, last_poll_error: nil)
       Retention.new(@channel).call
     rescue YtDlp::Error, Urls::Invalid, Tracker::NoDownloadFolder => e

@@ -1,4 +1,4 @@
-import { queryOptions, type QueryClient } from "@tanstack/react-query";
+import { infiniteQueryOptions, queryOptions, type QueryClient } from "@tanstack/react-query";
 import { api } from "@/api/client";
 import { refreshEvery as baseballRefreshEvery } from "@/lib/baseball";
 import { keys } from "@/lib/queryKeys";
@@ -8,6 +8,9 @@ import type {
   BaseballAvailability,
   BaseballDay,
   BasketballAvailability,
+  CreatorFeed,
+  CreatorFeedCard,
+  CreatorFeedVideo,
   HomeHubs,
   HookAvailability,
   Library,
@@ -155,4 +158,27 @@ export const baseballDayQuery = (date: string | null) =>
     queryKey: keys.baseball.day(date),
     queryFn: ({ signal }) => api.get<BaseballDay>(`/baseball/games${date ? `?date=${encodeURIComponent(date)}` : ""}`, { signal }),
     refetchInterval: (query) => baseballRefreshEvery(query.state.data),
+  });
+
+/** Creators there's something to watch of: the TV's row, a member's Creators page. */
+export const creatorFeedsQuery = () =>
+  queryOptions({ queryKey: keys.creators.feeds(), queryFn: ({ signal }) => api.get<CreatorFeedCard[]>("/creator_feeds", { signal }) });
+
+/** Who a creator is and what there is of them, for this profile. */
+export const creatorFeedQuery = (id: string) =>
+  queryOptions({ queryKey: keys.creators.feed(id), queryFn: ({ signal }) => api.get<CreatorFeed>(`/creator_feeds/${id}`, { signal }) });
+
+const CREATOR_PAGE = 60;
+
+/** A creator's videos in the library, newest first, a page at a time. */
+export const creatorFeedVideosQuery = (id: string, filters: { role: string; unwatched: boolean }) =>
+  infiniteQueryOptions({
+    queryKey: keys.creators.feedVideos(id, filters),
+    queryFn: ({ pageParam, signal }) =>
+      api.get<CreatorFeedVideo[]>(
+        `/creator_feeds/${id}/videos?${new URLSearchParams({ role: filters.role, unwatched: String(filters.unwatched), page: String(pageParam), per: String(CREATOR_PAGE) }).toString()}`,
+        { signal },
+      ),
+    initialPageParam: 1,
+    getNextPageParam: (last, pages) => (last.length === CREATOR_PAGE ? pages.length + 1 : undefined),
   });

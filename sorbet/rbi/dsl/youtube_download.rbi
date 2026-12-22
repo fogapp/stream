@@ -11,6 +11,12 @@ class YoutubeDownload
   extend CommonRelationMethods
   extend GeneratedRelationMethods
 
+  sig { returns(YoutubeDownload::Source) }
+  def source_enum; end
+
+  sig { params(value: YoutubeDownload::Source).void }
+  def source_enum=(value); end
+
   sig { returns(YoutubeDownload::State) }
   def state_enum; end
 
@@ -425,6 +431,9 @@ class YoutubeDownload
     sig { params(args: T.untyped, blk: T.untyped).returns(::Channel) }
     def build_channel(*args, &blk); end
 
+    sig { params(args: T.untyped, blk: T.untyped).returns(::Creator) }
+    def build_creator(*args, &blk); end
+
     sig { params(args: T.untyped, blk: T.untyped).returns(::Household) }
     def build_household(*args, &blk); end
 
@@ -446,11 +455,29 @@ class YoutubeDownload
     sig { params(args: T.untyped, blk: T.untyped).returns(::Channel) }
     def create_channel!(*args, &blk); end
 
+    sig { params(args: T.untyped, blk: T.untyped).returns(::Creator) }
+    def create_creator(*args, &blk); end
+
+    sig { params(args: T.untyped, blk: T.untyped).returns(::Creator) }
+    def create_creator!(*args, &blk); end
+
     sig { params(args: T.untyped, blk: T.untyped).returns(::Household) }
     def create_household(*args, &blk); end
 
     sig { params(args: T.untyped, blk: T.untyped).returns(::Household) }
     def create_household!(*args, &blk); end
+
+    sig { returns(T.nilable(::Creator)) }
+    def creator; end
+
+    sig { params(value: T.nilable(::Creator)).void }
+    def creator=(value); end
+
+    sig { returns(T::Boolean) }
+    def creator_changed?; end
+
+    sig { returns(T::Boolean) }
+    def creator_previously_changed?; end
 
     sig { returns(T.nilable(::Household)) }
     def household; end
@@ -467,11 +494,17 @@ class YoutubeDownload
     sig { returns(T.nilable(::Channel)) }
     def reload_channel; end
 
+    sig { returns(T.nilable(::Creator)) }
+    def reload_creator; end
+
     sig { returns(T.nilable(::Household)) }
     def reload_household; end
 
     sig { void }
     def reset_channel; end
+
+    sig { void }
+    def reset_creator; end
 
     sig { void }
     def reset_household; end
@@ -856,6 +889,51 @@ class YoutubeDownload
     sig { void }
     def created_at_will_change!; end
 
+    sig { returns(T.nilable(::String)) }
+    def creator_id; end
+
+    sig { params(value: T.nilable(::String)).returns(T.nilable(::String)) }
+    def creator_id=(value); end
+
+    sig { returns(T::Boolean) }
+    def creator_id?; end
+
+    sig { returns(T.nilable(::String)) }
+    def creator_id_before_last_save; end
+
+    sig { returns(T.untyped) }
+    def creator_id_before_type_cast; end
+
+    sig { returns(T::Boolean) }
+    def creator_id_came_from_user?; end
+
+    sig { returns(T.nilable([T.nilable(::String), T.nilable(::String)])) }
+    def creator_id_change; end
+
+    sig { returns(T.nilable([T.nilable(::String), T.nilable(::String)])) }
+    def creator_id_change_to_be_saved; end
+
+    sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
+    def creator_id_changed?(from: T.unsafe(nil), to: T.unsafe(nil)); end
+
+    sig { returns(T.nilable(::String)) }
+    def creator_id_in_database; end
+
+    sig { returns(T.nilable([T.nilable(::String), T.nilable(::String)])) }
+    def creator_id_previous_change; end
+
+    sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
+    def creator_id_previously_changed?(from: T.unsafe(nil), to: T.unsafe(nil)); end
+
+    sig { returns(T.nilable(::String)) }
+    def creator_id_previously_was; end
+
+    sig { returns(T.nilable(::String)) }
+    def creator_id_was; end
+
+    sig { void }
+    def creator_id_will_change!; end
+
     sig { returns(T.nilable(::ActiveSupport::TimeWithZone)) }
     def finished_at; end
 
@@ -1171,6 +1249,51 @@ class YoutubeDownload
     sig { void }
     def path_will_change!; end
 
+    sig { returns(T::Boolean) }
+    def polled; end
+
+    sig { params(value: T::Boolean).returns(T::Boolean) }
+    def polled=(value); end
+
+    sig { returns(T::Boolean) }
+    def polled?; end
+
+    sig { returns(T.nilable(T::Boolean)) }
+    def polled_before_last_save; end
+
+    sig { returns(T.untyped) }
+    def polled_before_type_cast; end
+
+    sig { returns(T::Boolean) }
+    def polled_came_from_user?; end
+
+    sig { returns(T.nilable([T::Boolean, T::Boolean])) }
+    def polled_change; end
+
+    sig { returns(T.nilable([T::Boolean, T::Boolean])) }
+    def polled_change_to_be_saved; end
+
+    sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
+    def polled_changed?(from: T.unsafe(nil), to: T.unsafe(nil)); end
+
+    sig { returns(T.nilable(T::Boolean)) }
+    def polled_in_database; end
+
+    sig { returns(T.nilable([T::Boolean, T::Boolean])) }
+    def polled_previous_change; end
+
+    sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
+    def polled_previously_changed?(from: T.unsafe(nil), to: T.unsafe(nil)); end
+
+    sig { returns(T.nilable(T::Boolean)) }
+    def polled_previously_was; end
+
+    sig { returns(T.nilable(T::Boolean)) }
+    def polled_was; end
+
+    sig { void }
+    def polled_will_change!; end
+
     sig { returns(T.nilable(::String)) }
     def reason; end
 
@@ -1232,6 +1355,9 @@ class YoutubeDownload
     def restore_created_at!; end
 
     sig { void }
+    def restore_creator_id!; end
+
+    sig { void }
     def restore_finished_at!; end
 
     sig { void }
@@ -1253,7 +1379,13 @@ class YoutubeDownload
     def restore_path!; end
 
     sig { void }
+    def restore_polled!; end
+
+    sig { void }
     def restore_reason!; end
+
+    sig { void }
+    def restore_source!; end
 
     sig { void }
     def restore_started_at!; end
@@ -1300,6 +1432,12 @@ class YoutubeDownload
     sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
     def saved_change_to_created_at?(from: T.unsafe(nil), to: T.unsafe(nil)); end
 
+    sig { returns(T.nilable([T.nilable(::String), T.nilable(::String)])) }
+    def saved_change_to_creator_id; end
+
+    sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
+    def saved_change_to_creator_id?(from: T.unsafe(nil), to: T.unsafe(nil)); end
+
     sig { returns(T.nilable([T.nilable(::ActiveSupport::TimeWithZone), T.nilable(::ActiveSupport::TimeWithZone)])) }
     def saved_change_to_finished_at; end
 
@@ -1342,11 +1480,23 @@ class YoutubeDownload
     sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
     def saved_change_to_path?(from: T.unsafe(nil), to: T.unsafe(nil)); end
 
+    sig { returns(T.nilable([T::Boolean, T::Boolean])) }
+    def saved_change_to_polled; end
+
+    sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
+    def saved_change_to_polled?(from: T.unsafe(nil), to: T.unsafe(nil)); end
+
     sig { returns(T.nilable([T.nilable(::String), T.nilable(::String)])) }
     def saved_change_to_reason; end
 
     sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
     def saved_change_to_reason?(from: T.unsafe(nil), to: T.unsafe(nil)); end
+
+    sig { returns(T.nilable([::String, ::String])) }
+    def saved_change_to_source; end
+
+    sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
+    def saved_change_to_source?(from: T.unsafe(nil), to: T.unsafe(nil)); end
 
     sig { returns(T.nilable([T.nilable(::ActiveSupport::TimeWithZone), T.nilable(::ActiveSupport::TimeWithZone)])) }
     def saved_change_to_started_at; end
@@ -1377,6 +1527,51 @@ class YoutubeDownload
 
     sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
     def saved_change_to_youtube_id?(from: T.unsafe(nil), to: T.unsafe(nil)); end
+
+    sig { returns(::String) }
+    def source; end
+
+    sig { params(value: ::String).returns(::String) }
+    def source=(value); end
+
+    sig { returns(T::Boolean) }
+    def source?; end
+
+    sig { returns(T.nilable(::String)) }
+    def source_before_last_save; end
+
+    sig { returns(T.untyped) }
+    def source_before_type_cast; end
+
+    sig { returns(T::Boolean) }
+    def source_came_from_user?; end
+
+    sig { returns(T.nilable([::String, ::String])) }
+    def source_change; end
+
+    sig { returns(T.nilable([::String, ::String])) }
+    def source_change_to_be_saved; end
+
+    sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
+    def source_changed?(from: T.unsafe(nil), to: T.unsafe(nil)); end
+
+    sig { returns(T.nilable(::String)) }
+    def source_in_database; end
+
+    sig { returns(T.nilable([::String, ::String])) }
+    def source_previous_change; end
+
+    sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
+    def source_previously_changed?(from: T.unsafe(nil), to: T.unsafe(nil)); end
+
+    sig { returns(T.nilable(::String)) }
+    def source_previously_was; end
+
+    sig { returns(T.nilable(::String)) }
+    def source_was; end
+
+    sig { void }
+    def source_will_change!; end
 
     sig { returns(T.nilable(::ActiveSupport::TimeWithZone)) }
     def started_at; end
@@ -1574,6 +1769,9 @@ class YoutubeDownload
     def will_save_change_to_created_at?(from: T.unsafe(nil), to: T.unsafe(nil)); end
 
     sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
+    def will_save_change_to_creator_id?(from: T.unsafe(nil), to: T.unsafe(nil)); end
+
+    sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
     def will_save_change_to_finished_at?(from: T.unsafe(nil), to: T.unsafe(nil)); end
 
     sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
@@ -1595,7 +1793,13 @@ class YoutubeDownload
     def will_save_change_to_path?(from: T.unsafe(nil), to: T.unsafe(nil)); end
 
     sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
+    def will_save_change_to_polled?(from: T.unsafe(nil), to: T.unsafe(nil)); end
+
+    sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
     def will_save_change_to_reason?(from: T.unsafe(nil), to: T.unsafe(nil)); end
+
+    sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
+    def will_save_change_to_source?(from: T.unsafe(nil), to: T.unsafe(nil)); end
 
     sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
     def will_save_change_to_started_at?(from: T.unsafe(nil), to: T.unsafe(nil)); end

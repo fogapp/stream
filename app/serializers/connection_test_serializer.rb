@@ -7,7 +7,7 @@ module ConnectionTestSerializer
   extend T::Sig
 
   Tested = T.type_alias do
-    T.any(WhisperSetting, OpenSubtitlesSetting, ImmichSetting, MlbSetting, NbaSetting, TmdbSetting, TraktSetting, PlexConnection)
+    T.any(WhisperSetting, WebSearchSetting, OpenSubtitlesSetting, ImmichSetting, MlbSetting, NbaSetting, TmdbSetting, TraktSetting, PlexConnection)
   end
 
   sig { params(setting: Tested).returns(T::Hash[Symbol, T.untyped]) }

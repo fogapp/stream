@@ -22,6 +22,9 @@ module GeneratedPathHelpersModule
   def api_v1_api_tokens_path(*args); end
 
   sig { params(args: T.untyped).returns(String) }
+  def api_v1_app_connections_path(*args); end
+
+  sig { params(args: T.untyped).returns(String) }
   def api_v1_app_setting_path(*args); end
 
   sig { params(args: T.untyped).returns(String) }
@@ -80,6 +83,18 @@ module GeneratedPathHelpersModule
 
   sig { params(args: T.untyped).returns(String) }
   def api_v1_collections_path(*args); end
+
+  sig { params(args: T.untyped).returns(String) }
+  def api_v1_creator_fact_path(*args); end
+
+  sig { params(args: T.untyped).returns(String) }
+  def api_v1_creator_facts_path(*args); end
+
+  sig { params(args: T.untyped).returns(String) }
+  def api_v1_creator_path(*args); end
+
+  sig { params(args: T.untyped).returns(String) }
+  def api_v1_creators_path(*args); end
 
   sig { params(args: T.untyped).returns(String) }
   def api_v1_devices_capabilities_path(*args); end
@@ -256,6 +271,9 @@ module GeneratedPathHelpersModule
   def api_v1_remote_devices_path(*args); end
 
   sig { params(args: T.untyped).returns(String) }
+  def api_v1_remote_relay_path(*args); end
+
+  sig { params(args: T.untyped).returns(String) }
   def api_v1_remote_send_command_path(*args); end
 
   sig { params(args: T.untyped).returns(String) }
@@ -269,6 +287,9 @@ module GeneratedPathHelpersModule
 
   sig { params(args: T.untyped).returns(String) }
   def api_v1_session_path(*args); end
+
+  sig { params(args: T.untyped).returns(String) }
+  def api_v1_settings_attention_path(*args); end
 
   sig { params(args: T.untyped).returns(String) }
   def api_v1_setup_path(*args); end
@@ -349,6 +370,9 @@ module GeneratedPathHelpersModule
   def api_v1_watch_states_path(*args); end
 
   sig { params(args: T.untyped).returns(String) }
+  def api_v1_web_search_setting_path(*args); end
+
+  sig { params(args: T.untyped).returns(String) }
   def api_v1_webauthn_credential_path(*args); end
 
   sig { params(args: T.untyped).returns(String) }
@@ -379,9 +403,6 @@ module GeneratedPathHelpersModule
   def current_api_v1_profiles_path(*args); end
 
   sig { params(args: T.untyped).returns(String) }
-  def device_default_api_v1_profiles_path(*args); end
-
-  sig { params(args: T.untyped).returns(String) }
   def download_file_path(*args); end
 
   sig { params(args: T.untyped).returns(String) }
@@ -407,21 +428,6 @@ module GeneratedPathHelpersModule
 
   sig { params(args: T.untyped).returns(String) }
   def fog_backup_job_path(*args); end
-
-  sig { params(args: T.untyped).returns(String) }
-  def fog_compute_poll_path(*args); end
-
-  sig { params(args: T.untyped).returns(String) }
-  def fog_compute_run_source_path(*args); end
-
-  sig { params(args: T.untyped).returns(String) }
-  def fog_compute_run_upload_path(*args); end
-
-  sig { params(args: T.untyped).returns(String) }
-  def fog_compute_transcoder_path(*args); end
-
-  sig { params(args: T.untyped).returns(String) }
-  def fog_compute_transcoders_path(*args); end
 
   sig { params(args: T.untyped).returns(String) }
   def fog_files_changed_path(*args); end
@@ -535,6 +541,9 @@ module GeneratedPathHelpersModule
   def media_variant_segment_path(*args); end
 
   sig { params(args: T.untyped).returns(String) }
+  def movie_progress_api_v1_hook_path(*args); end
+
+  sig { params(args: T.untyped).returns(String) }
   def movies_api_v1_hook_path(*args); end
 
   sig { params(args: T.untyped).returns(String) }
@@ -619,6 +628,12 @@ module GeneratedPathHelpersModule
   def read_api_v1_notification_path(*args); end
 
   sig { params(args: T.untyped).returns(String) }
+  def readable_api_v1_playback_sessions_path(*args); end
+
+  sig { params(args: T.untyped).returns(String) }
+  def refresh_api_v1_creator_path(*args); end
+
+  sig { params(args: T.untyped).returns(String) }
   def regenerate_api_v1_arr_webhook_path(*args); end
 
   sig { params(args: T.untyped).returns(String) }
@@ -646,9 +661,6 @@ module GeneratedPathHelpersModule
   def retry_api_v1_channel_tracking_path(*args); end
 
   sig { params(args: T.untyped).returns(String) }
-  def retry_api_v1_optimized_version_path(*args); end
-
-  sig { params(args: T.untyped).returns(String) }
   def root_path(*args); end
 
   sig { params(args: T.untyped).returns(String) }
@@ -664,6 +676,9 @@ module GeneratedPathHelpersModule
   def scan_api_v1_optimized_versions_path(*args); end
 
   sig { params(args: T.untyped).returns(String) }
+  def search_api_v1_creators_path(*args); end
+
+  sig { params(args: T.untyped).returns(String) }
   def search_api_v1_hook_path(*args); end
 
   sig { params(args: T.untyped).returns(String) }
@@ -671,6 +686,9 @@ module GeneratedPathHelpersModule
 
   sig { params(args: T.untyped).returns(String) }
   def select_api_v1_profile_path(*args); end
+
+  sig { params(args: T.untyped).returns(String) }
+  def show_progress_api_v1_hook_path(*args); end
 
   sig { params(args: T.untyped).returns(String) }
   def shows_api_v1_hook_path(*args); end
@@ -727,7 +745,16 @@ module GeneratedPathHelpersModule
   def test_api_v1_trakt_setting_path(*args); end
 
   sig { params(args: T.untyped).returns(String) }
+  def test_api_v1_web_search_setting_path(*args); end
+
+  sig { params(args: T.untyped).returns(String) }
   def test_api_v1_whisper_setting_path(*args); end
+
+  sig { params(args: T.untyped).returns(String) }
+  def think_transcode_run_source_path(*args); end
+
+  sig { params(args: T.untyped).returns(String) }
+  def think_transcode_run_upload_path(*args); end
 
   sig { params(args: T.untyped).returns(String) }
   def track_api_v1_youtube_path(*args); end
@@ -746,6 +773,9 @@ module GeneratedPathHelpersModule
 
   sig { params(args: T.untyped).returns(String) }
   def validate_path_api_v1_libraries_path(*args); end
+
+  sig { params(args: T.untyped).returns(String) }
+  def videos_api_v1_channel_path(*args); end
 
   sig { params(args: T.untyped).returns(String) }
   def want_show_api_v1_hook_path(*args); end

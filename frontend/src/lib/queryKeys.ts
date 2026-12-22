@@ -114,6 +114,21 @@ export const keys = {
     show: (provider: string, externalId: string) => [...keys.hook.all, "show", provider, externalId] as const,
     progress: (request: string, seasons: readonly number[]) => [...keys.hook.all, "progress", request, seasons] as const,
   },
+  creators: {
+    all: ["creators"] as const,
+    list: () => [...keys.creators.all, "list"] as const,
+    /** What there is to watch of them, for this profile. */
+    feeds: () => [...keys.creators.all, "feeds"] as const,
+    feed: (id: string) => [...keys.creators.feeds(), id] as const,
+    feedVideos: (id: string, filters: { role: string; unwatched: boolean }) => [...keys.creators.feed(id), "videos", filters] as const,
+    detail: (id: string) => [...keys.creators.all, "detail", id] as const,
+    results: (id: string) => [...keys.creators.all, "results", id] as const,
+    channels: (id: string) => [...keys.creators.results(id), "channels"] as const,
+    learning: (id: string) => [...keys.creators.results(id), "learning"] as const,
+    verdictPreview: (id: string, video: string) => [...keys.creators.results(id), "preview", video] as const,
+    estimate: (id: string, channels: string[]) => [...keys.creators.results(id), "estimate", ...channels] as const,
+    videos: (id: string, filters: Record<string, string>) => [...keys.creators.results(id), "videos", filters] as const,
+  },
   subscriptions: {
     all: ["subscriptions"] as const,
     feed: () => [...keys.subscriptions.all, "feed"] as const,
@@ -156,6 +171,10 @@ export const keys = {
   whisper: {
     all: ["whisper"] as const,
     settings: () => [...keys.whisper.all, "settings"] as const,
+  },
+  webSearch: {
+    all: ["webSearch"] as const,
+    settings: () => [...keys.webSearch.all, "settings"] as const,
   },
   transcripts: {
     all: ["transcripts"] as const,

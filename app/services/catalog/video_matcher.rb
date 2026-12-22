@@ -37,11 +37,24 @@ module Catalog
       Edition.where(media_file: @file).where.not(playable: video).delete_all
       Edition.find_or_create_by!(media_file: @file, playable: video)
       SyncArtworkJob.perform_later("Video", video.id)
-      NotifyArrivalsJob.set(wait: NotifyArrivalsJob::WAIT).perform_later("channel", channel.id) if video.previously_new_record?
+      announce(channel, video) if video.previously_new_record?
       FetchSponsorSegmentsJob.perform_later(video.id) if @library.sponsorblock && video.youtube_id && video.sponsorblock_checked_at.nil?
     end
 
     private
+
+    # To the channel's subscribers, and whoever follows someone who's in it.
+    sig { params(channel: Channel, video: Video).void }
+    def announce(channel, video)
+      job = NotifyArrivalsJob.set(wait: NotifyArrivalsJob::WAIT)
+      job.perform_later("channel", channel.id)
+      return if video.youtube_id.nil?
+
+      theirs = CreatorVideo.unscoped.where(household_id: video.household_id, youtube_id: video.youtube_id)
+      theirs.distinct.pluck(:creator_id).each { |id| CompareCreatorVideosJob.soon(id) }
+      followed = Creator.unscoped.where(household_id: video.household_id, id: CreatorFollow.select(:creator_id)).select(:id)
+      theirs.where(creator_id: followed).pluck(:creator_id).each { |id| job.perform_later("creator", id) }
+    end
 
     sig { params(details: Channels::Sidecars::Details).returns(T.nilable(String)) }
     def youtube_url(details)

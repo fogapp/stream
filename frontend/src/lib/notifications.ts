@@ -11,12 +11,14 @@ const KIND_LABELS: Record<string, string> = {
   scan_finished: "Scan",
   library_unreachable: "Library unreachable",
   live_reminder: "Grid",
+  creator_channels: "Creators",
 };
 
 const KIND_TONES: Record<string, BadgeTone> = {
   scan_finished: "info",
   library_unreachable: "danger",
   live_reminder: "info",
+  creator_channels: "info",
 };
 
 export function notificationKindLabel(kind: string): string {
@@ -30,6 +32,6 @@ export function notificationKindTone(kind: string): BadgeTone {
 /** What lands on a profile's ntfy topic, for the list of topics to subscribe to. */
 export const NTFY_PUSH_LABELS: Record<NtfyPush, string> = {
   new_episodes: "new episodes",
-  new_videos: "new videos from subscriptions",
+  new_videos: "new videos from subscriptions and creators",
   live_reminders: "Grid reminders",
 };

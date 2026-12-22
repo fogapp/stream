@@ -56,8 +56,8 @@ without it.
 
 ## Services outside the household, in Stream
 
-TMDB, Sonarr and Radarr, Immich, OpenSubtitles, Trakt and Whisper are set
-up in [Settings › Integrations](/settings?tab=integrations), each with its
+TMDB, Sonarr and Radarr, Immich, OpenSubtitles, Trakt, Whisper and web
+search (your own SearXNG) are set up in [Settings › Integrations](/settings?tab=integrations), each with its
 own key and a button to test it. Keys are stored encrypted and never shown
 again. Moving from Plex is its own section,
 [Settings › Import from Plex](/settings?tab=plex).

@@ -11,6 +11,7 @@ class Profile < ApplicationRecord
   has_many :playback_sessions, dependent: :delete_all
   has_many :playlists, dependent: :destroy
   has_many :channel_subscriptions, dependent: :delete_all
+  has_many :creator_follows, dependent: :delete_all
 
   has_secure_password :pin, validations: false
   has_many :profile_tags, dependent: :delete_all

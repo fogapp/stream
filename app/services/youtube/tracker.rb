@@ -52,8 +52,33 @@ module Youtube
 
         known = preview.channel&.youtube_id == channel_id ? preview.channel : nil
         channel = channels[channel_id] ||= ensure_channel(known || Resolver::ChannelInfo.new(youtube_id: channel_id, title: channel_id))
+        # Asked for here, it's a channel of the household's own.
+        channel.update!(for_creator: false) if channel.for_creator
         queue(channel, video["id"].to_s, video["title"], by_hand: by_hand)
       end
+    end
+
+    # A video found for a creator (PROPOSAL §5.6), into its own channel's
+    # folder like any other. A channel Stream didn't have stays out of the
+    # channel list, and the creator's disk budget looks after the file. One
+    # already here, or on its way, is left as it is.
+    sig { params(creator: Creator, found: CreatorChannel, video: CreatorVideo, by_hand: T::Boolean).returns(T.nilable(YoutubeDownload)) }
+    def fetch_for(creator, found, video, by_hand:)
+      info = Resolver::ChannelInfo.new(youtube_id: found.youtube_id, title: found.title, handle: found.handle, description: found.description, avatar_url: found.avatar_url)
+      channel = ensure_channel(info, for_creator: true)
+      return nil if on_disk_by_hand?(channel, video.youtube_id)
+
+      whose = { creator_id: creator.id, source: YoutubeDownload::Source::Creator.serialize }
+      row = YoutubeDownload.find_or_create_by!(channel: channel, youtube_id: video.youtube_id) do |created|
+        created.assign_attributes(household_id: @household.id, title: video.title, by_hand: by_hand, polled: false, **whose)
+      end
+      if row.previously_new_record?
+        DownloadVideoJob.perform_later(row.id)
+      elsif by_hand && GONE.include?(row.state_enum)
+        row.assign_attributes(whose)
+        row.fetch_again!(kept: false)
+      end
+      row
     end
 
     sig do
@@ -69,6 +94,8 @@ module Youtube
         created.title = title
         created.by_hand = by_hand
         created.kept = by_hand
+        created.source = (by_hand ? YoutubeDownload::Source::Hand : YoutubeDownload::Source::Channel).serialize
+        created.polled = !by_hand
       end
       if by_hand && !row.previously_new_record?
         return keep(row) unless GONE.include?(row.state_enum)
@@ -100,8 +127,8 @@ module Youtube
     # a Windows/SMB share, with its id if another channel has the name. A
     # folder of that name put there by hand, which no YouTube id has claimed
     # yet, is this channel: its videos and the new ones are one channel.
-    sig { params(info: Resolver::ChannelInfo).returns(Channel) }
-    def ensure_channel(info)
+    sig { params(info: Resolver::ChannelInfo, for_creator: T::Boolean).returns(Channel) }
+    def ensure_channel(info, for_creator: false)
       existing = Channel.unscoped.find_by(library_id: @library.id, youtube_id: info.youtube_id) ||
                  Channel.unscoped.find_by(library_id: @library.id, folder: self.class.folder_name(info.title), youtube_id: nil)
       if existing
@@ -113,7 +140,7 @@ module Youtube
       folder = "#{folder} [#{info.youtube_id}]" if Channel.unscoped.exists?(library_id: @library.id, folder: folder)
       channel = Channel.create!(household_id: @household.id, library: @library, folder: folder, title: info.title,
         youtube_id: info.youtube_id, handle: info.handle, description: info.description, url: Urls.channel_url(info.youtube_id),
-        avatar_url: info.avatar_url, banner_url: info.banner_url)
+        avatar_url: info.avatar_url, banner_url: info.banner_url, for_creator: for_creator)
       SyncArtworkJob.perform_later("Channel", channel.id)
       channel
     end

@@ -36,7 +36,8 @@ class WatchState < ApplicationRecord
   # card is the next episode, which usually has no state of its own yet,
   # so the show's latest one carries the flag, and Next up skips a show
   # whose latest state is hidden — until another episode is watched and
-  # the report clears it.
+  # the report clears it. updated_at moves too: Home's cached page is kept
+  # until it does (Viewing::Home.stamp).
   sig { params(profile: Profile, playable: T.any(Movie, Episode, Video, Clip)).void }
   def self.hide_from_home(profile, playable)
     ids = where(profile: profile, playable: playable).select(:id)
@@ -45,7 +46,7 @@ class WatchState < ApplicationRecord
         .order(Arel.sql("last_watched_at DESC NULLS LAST")).limit(1).select(:id)
       ids = where(id: ids).or(where(id: latest)).select(:id)
     end
-    where(id: ids).update_all(hidden_from_continue: true) # rubocop:disable Rails/SkipsModelValidations
+    where(id: ids).update_all(hidden_from_continue: true, updated_at: Time.current) # rubocop:disable Rails/SkipsModelValidations
   end
 
   sig { returns(T::Boolean) }

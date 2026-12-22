@@ -57,7 +57,17 @@ RUN apt-get update -qq && \
     apt-get install --no-install-recommends -y \
       libjemalloc2 postgresql-client-18 zstd \
       jellyfin-ffmpeg7 && \
-    rm -rf /var/lib/apt/lists/*
+    rm -rf /var/lib/apt/lists/* && \
+    ln -s "/usr/lib/$(uname -m)-linux-gnu/libjemalloc.so.2" /usr/local/lib/libjemalloc.so
+
+# jemalloc, not glibc's malloc. With glibc every thread that allocates can
+# get its own arena, and Puma's twelve threads, the worker's eight and the
+# scanner's lookups left a worker holding 1.2-2.1 GB long after an hourly
+# scan's objects were collected (Glass, 2026-12-19). The decay settings
+# hand freed pages back to the kernel within a second instead of keeping
+# them for reuse. ffmpeg and yt-dlp inherit it too, which is harmless.
+ENV LD_PRELOAD=/usr/local/lib/libjemalloc.so \
+    MALLOC_CONF=dirty_decay_ms:1000,muzzy_decay_ms:0
 
 # yt-dlp pulls tracked YouTube channels (PROPOSAL §5.4); this baked copy
 # is the floor, and UpdateYtDlpJob keeps a newer one in storage/tools that

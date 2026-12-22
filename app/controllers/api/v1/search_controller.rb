@@ -14,9 +14,10 @@ module Api
         people = found.fetch(:people)
         collections = found.fetch(:collections)
         channels = found.fetch(:channels)
+        creators = found.fetch(:creators)
         videos = found.fetch(:videos)
         clips = found.fetch(:clips)
-        cards = Viewing::Cards.new(current_profile!).prime(movies + shows + episodes + videos + clips, pictured: people + collections + channels)
+        cards = Viewing::Cards.new(current_profile!).prime(movies + shows + episodes + videos + clips, pictured: people + collections + channels + creators)
         render json: {
           movies: movies.map { |movie| cards.card(movie) },
           shows: shows.map { |show| cards.card(show) },
@@ -24,6 +25,7 @@ module Api
           people: people.map { |person| { id: person.id, name: person.name, image: cards.images(person)["profile"] } },
           collections: collections.map { |c| { id: c.id, title: c.title, image: cards.images(c)["poster"] } },
           channels: channels.map { |c| { id: c.id, title: c.title, image: cards.images(c)["profile"] } },
+          creators: creators.map { |c| { id: c.id, title: c.name, image: cards.images(c)["profile"] } },
           videos: videos.map { |video| cards.card(video) },
           said: found.fetch(:said).map { |hit| said_json(hit) },
           clips: clips.map { |clip| cards.card(clip) }

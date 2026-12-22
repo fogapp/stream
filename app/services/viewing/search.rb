@@ -18,7 +18,7 @@ module Viewing
     sig { params(query: String).returns(Result) }
     def self.call(query)
       query = query.strip.first(100)
-      return { movies: [], shows: [], episodes: [], people: [], collections: [], channels: [], videos: [], said: [], clips: [] } if query.length < 2
+      return { movies: [], shows: [], episodes: [], people: [], collections: [], channels: [], creators: [], videos: [], said: [], clips: [] } if query.length < 2
 
       movies = matching(Catalog.watchable_movies, Movie.arel_table[:title], query).to_a
       shows = matching(Catalog.watchable_shows, Show.arel_table[:title], query).to_a
@@ -27,8 +27,8 @@ module Viewing
       collections = matching(Access.collections(Collection.all), Collection.arel_table[:title], query).to_a
       channels = matching(Channel.where(id: Channels::Catalog.watchable_videos.select(:channel_id)), Channel.arel_table[:title], query).to_a
       videos = query.length < 3 ? [] : matching(Channels::Catalog.watchable_videos, Video.arel_table[:title], query).includes(:channel).to_a
-      { movies: movies, shows: shows, episodes: episodes, people: people, collections: collections, channels: channels, videos: videos,
-        said: said(query), clips: clips(query) }
+      { movies: movies, shows: shows, episodes: episodes, people: people, collections: collections, channels: channels,
+        creators: creators(query), videos: videos, said: said(query), clips: clips(query) }
     end
 
     sig { params(scope: T.untyped, column: Arel::Attributes::Attribute, query: String).returns(T.untyped) }
@@ -51,6 +51,16 @@ module Viewing
     end
     private_class_method :unaccent
     private_class_method :matching
+
+    # Creators there's something of to watch, by any name they go by.
+    sig { params(query: String).returns(T::Array[Creator]) }
+    def self.creators(query)
+      reachable = Creators::Feed.watchable
+      named = matching(reachable, Creator.arel_table[:name], query).to_a
+      also = CreatorFact.where(kind: CreatorFact::Kind::Alias.serialize, hidden: false)
+        .where("unaccent(value) ILIKE unaccent(?)", "#{ActiveRecord::Base.sanitize_sql_like(query)}%").select(:creator_id)
+      (named + reachable.where(id: also).order(:name).limit(LIMIT).to_a).uniq.first(LIMIT)
+    end
 
     # Home videos by where they were taken, what they say, or who's in them.
     sig { params(query: String).returns(T::Array[Clip]) }

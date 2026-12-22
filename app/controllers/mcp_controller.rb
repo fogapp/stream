@@ -23,6 +23,7 @@ class McpController < ActionController::API
     channels it keeps, home videos, and live cameras and streams. Call `whoami` first: it names the
     profiles (whose watch history counts) and the screens listening now.
     `search` finds titles; `next_up` says what a profile would watch next;
+    `creator_videos` finds what there is of a person, on any channel;
     `play_on_screen` starts something on a listening screen, and
     `control_screen` pauses, resumes, seeks or stops it. Grid is
     channels made from the library on a schedule: `whats_on` lists what

@@ -99,7 +99,9 @@ integrations:
   # VideoToolbox", and runs its conversions on whichever machine has room
   # (Playback::ThinkLink, think:docs/transcoding.md). Live sessions are
   # interactive; optimized versions batch, which think stops for a viewer
-  # when it has to. Stream asks nothing of think's models.
+  # when it has to. think's models are asked whether a creator is really in
+  # a video Stream can't tell by itself (Creators::ModelJudge); without
+  # think those wait, marked not judged yet.
   # Relay's `client` sets RELAY_URL, RELAY_PUBLIC_URL and a login of
   # Stream's own: a screen that can be played to hears about a command
   # the moment it's sent (Remote::Doorbell), instead of on its next poll.

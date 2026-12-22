@@ -86,7 +86,7 @@ RSpec.describe "YouTube settings", type: :request do
     older = Video.find_by!(youtube_id: "aaaaaaaaaaa")
 
     get "/api/v1/videos/#{older.id}", headers: headers
-    expect(json["retention"]).to eq("download_id" => rows.first.id, "kept" => false, "keep_last" => 1)
+    expect(json["retention"]).to eq("download_id" => rows.first.id, "kept" => false, "keep_last" => 1, "for_creator" => false)
     get "/api/v1/videos/#{older.id}", headers: auth_headers(create_user(household: household))
     expect(json["retention"]).to be_nil
 
@@ -111,7 +111,7 @@ RSpec.describe "YouTube settings", type: :request do
 
     # No keep-last rule, but there's still a download to fetch again.
     get "/api/v1/videos/#{video.id}", headers: headers
-    expect(json["retention"]).to eq("download_id" => row.id, "kept" => false, "keep_last" => nil)
+    expect(json["retention"]).to eq("download_id" => row.id, "kept" => false, "keep_last" => nil, "for_creator" => false)
 
     expect { post "/api/v1/channels/#{channel.id}/tracking/downloads/#{row.id}/retry", headers: headers }
       .to have_enqueued_job(DownloadVideoJob).with(row.id)

@@ -5,7 +5,7 @@ import { ProgressBar } from "@/components/ui/ProgressBar";
 import { PlayNextButton, videoNext } from "@/components/viewing/PlayNextButton";
 import { WatchLaterButton } from "@/components/viewing/WatchLaterButton";
 import { MarkWatchedButton } from "@/components/viewing/MarkWatchedButton";
-import { ItemActions } from "@/components/viewing/ItemActions";
+import { ItemActions, type MoreActions } from "@/components/viewing/ItemActions";
 import { cn } from "@/lib/cn";
 import { formatClock } from "@/lib/format";
 import { relativeTime } from "@/lib/time";
@@ -15,7 +15,7 @@ import type { VideoCard } from "@/types";
  * A channel video, YouTube-style (PROPOSAL §5.4): the thumbnail with its
  * length and progress, an unwatched dot, the title, and whose it is.
  */
-export function VideoTile({ video, className, showChannel = true }: { video: VideoCard; className?: string; showChannel?: boolean }) {
+export function VideoTile({ video, className, showChannel = true, moreActions }: { video: VideoCard; className?: string; showChannel?: boolean; moreActions?: MoreActions }) {
   return (
     <div className={cn("group min-w-0", className)}>
       <div className="relative">
@@ -42,7 +42,7 @@ export function VideoTile({ video, className, showChannel = true }: { video: Vid
           <WatchLaterButton item={{ kind: "video", id: video.id, title: video.title }} compact className="rounded-full bg-background/85 text-foreground" />
           <PlayNextButton item={videoNext(video)} compact className="rounded-full bg-background/85 text-foreground" />
         </div>
-        <ItemActions item={video} className="absolute bottom-1.5 right-1.5" />
+        <ItemActions item={video} more={moreActions} className="absolute bottom-1.5 right-1.5" />
       </div>
       <div className="mt-2 flex gap-2.5">
         {showChannel && video.channel ? (

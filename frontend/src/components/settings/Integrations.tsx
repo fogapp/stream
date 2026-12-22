@@ -7,6 +7,7 @@ import { NbaCard } from "@/components/settings/integrations/NbaCard";
 import { OpenSubtitlesCard } from "@/components/settings/integrations/OpenSubtitlesCard";
 import { TmdbCard } from "@/components/settings/integrations/TmdbCard";
 import { TraktCard } from "@/components/settings/integrations/TraktCard";
+import { WebSearchCard } from "@/components/settings/integrations/WebSearchCard";
 import { WhisperCard } from "@/components/settings/integrations/WhisperCard";
 
 /** Settings › Integrations: the services Stream talks to. TMDB for everyone; the rest are an admin's. */
@@ -24,6 +25,7 @@ export function Integrations() {
           <TraktCard />
           <OpenSubtitlesCard />
           <WhisperCard />
+          <WebSearchCard />
           <MlbCard />
           <NbaCard />
         </>

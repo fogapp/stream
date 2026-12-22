@@ -1184,6 +1184,9 @@ class AppSetting
     def restore_optimize_quiet_start_hour!; end
 
     sig { void }
+    def restore_scan_creators!; end
+
+    sig { void }
     def restore_time_zone!; end
 
     sig { void }
@@ -1273,6 +1276,12 @@ class AppSetting
     sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
     def saved_change_to_optimize_quiet_start_hour?(from: T.unsafe(nil), to: T.unsafe(nil)); end
 
+    sig { returns(T.nilable([T::Boolean, T::Boolean])) }
+    def saved_change_to_scan_creators; end
+
+    sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
+    def saved_change_to_scan_creators?(from: T.unsafe(nil), to: T.unsafe(nil)); end
+
     sig { returns(T.nilable([T.nilable(::String), T.nilable(::String)])) }
     def saved_change_to_time_zone; end
 
@@ -1296,6 +1305,51 @@ class AppSetting
 
     sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
     def saved_change_to_youtube_end_screen?(from: T.unsafe(nil), to: T.unsafe(nil)); end
+
+    sig { returns(T::Boolean) }
+    def scan_creators; end
+
+    sig { params(value: T::Boolean).returns(T::Boolean) }
+    def scan_creators=(value); end
+
+    sig { returns(T::Boolean) }
+    def scan_creators?; end
+
+    sig { returns(T.nilable(T::Boolean)) }
+    def scan_creators_before_last_save; end
+
+    sig { returns(T.untyped) }
+    def scan_creators_before_type_cast; end
+
+    sig { returns(T::Boolean) }
+    def scan_creators_came_from_user?; end
+
+    sig { returns(T.nilable([T::Boolean, T::Boolean])) }
+    def scan_creators_change; end
+
+    sig { returns(T.nilable([T::Boolean, T::Boolean])) }
+    def scan_creators_change_to_be_saved; end
+
+    sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
+    def scan_creators_changed?(from: T.unsafe(nil), to: T.unsafe(nil)); end
+
+    sig { returns(T.nilable(T::Boolean)) }
+    def scan_creators_in_database; end
+
+    sig { returns(T.nilable([T::Boolean, T::Boolean])) }
+    def scan_creators_previous_change; end
+
+    sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
+    def scan_creators_previously_changed?(from: T.unsafe(nil), to: T.unsafe(nil)); end
+
+    sig { returns(T.nilable(T::Boolean)) }
+    def scan_creators_previously_was; end
+
+    sig { returns(T.nilable(T::Boolean)) }
+    def scan_creators_was; end
+
+    sig { void }
+    def scan_creators_will_change!; end
 
     sig { returns(T.nilable(::String)) }
     def time_zone; end
@@ -1470,6 +1524,9 @@ class AppSetting
 
     sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
     def will_save_change_to_optimize_quiet_start_hour?(from: T.unsafe(nil), to: T.unsafe(nil)); end
+
+    sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
+    def will_save_change_to_scan_creators?(from: T.unsafe(nil), to: T.unsafe(nil)); end
 
     sig { params(from: T.untyped, to: T.untyped).returns(T::Boolean) }
     def will_save_change_to_time_zone?(from: T.unsafe(nil), to: T.unsafe(nil)); end

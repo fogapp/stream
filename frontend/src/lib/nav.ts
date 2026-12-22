@@ -1,5 +1,5 @@
 import type { ComponentType } from "react";
-import { Activity, BarChart3, Bell, Download, FileQuestion, Gauge, Home as HomeIcon, LibraryBig, ListVideo, RadioTower, Rss, Settings as SettingsIcon } from "lucide-react";
+import { Activity, BarChart3, Bell, Download, FileQuestion, Gauge, Home as HomeIcon, LibraryBig, ListVideo, RadioTower, Rss, Settings as SettingsIcon, UsersRound } from "lucide-react";
 import { BaseballIcon } from "@/components/baseball/BaseballIcon";
 import { BasketballIcon } from "@/components/basketball/BasketballIcon";
 import type { ProfileKind, UserRole } from "@/types";
@@ -44,6 +44,7 @@ const NAV: readonly NavEntry[] = [
   // Once the household turns on NBA League Pass (Settings › Integrations).
   { key: "basketball", to: "/basketball", label: "Basketball", icon: BasketballIcon, end: false, feature: "basketball" },
   { key: "subscriptions", to: "/subscriptions", label: "Subscriptions", icon: Rss, end: false },
+  { key: "creators", to: "/creators", label: "Creators", icon: UsersRound, end: false },
   { key: "collections", to: "/collections", label: "Collections", icon: LibraryBig, end: false },
   { key: "playlists", to: "/playlists", label: "Playlists", icon: ListVideo, end: false },
   // Where this browser can keep a download.

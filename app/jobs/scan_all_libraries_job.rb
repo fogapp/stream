@@ -1,8 +1,10 @@
 # typed: strict
 # frozen_string_literal: true
 
-# The hourly safety net (PROPOSAL §5.1): the NAS never tells Stream what
-# changed, so every library is rescanned on a timer. Fans out only.
+# The safety net, every six hours (PROPOSAL §5.1, config/recurring.yml):
+# the NAS never tells Stream what changed, and Libraries::ChangeDetector's
+# quick looks can't see everything, so every library is rescanned on a
+# timer. Fans out only.
 class ScanAllLibrariesJob < ApplicationJob
   extend T::Sig
 
