@@ -12,7 +12,7 @@ jobs:
     # that action refuses ("detected as self-hosted"), which meant this job
     # never got past checkout. A Ruby container needs no toolcache.
     container:
-      image: ruby:3.4.2-bookworm
+      image: ruby:3.4.13-bookworm
     services:
       postgres:
         image: pgvector/pgvector:pg18-trixie

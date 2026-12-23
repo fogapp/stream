@@ -238,13 +238,13 @@
     {
       "warning_type": "File Access",
       "warning_code": 16,
-      "fingerprint": "17197d75bc7858d211eee5b768190d3616469e0a749dcb7925e53638961e1d32",
+      "fingerprint": "3a0fc5645886f0e14fd9c7cf7106e840d0fb374cafd915529ecd087d90e847a5",
       "check_name": "FileAccess",
       "message": "Model attribute used in file name",
       "file": "app/services/media/derived_files.rb",
-      "line": 22,
+      "line": 23,
       "link": "https://brakemanscanner.org/docs/warning_types/file_access/",
-      "code": "FileUtils.rm_rf([Trickplay.root.join(media_file_id), Subtitles::Extractor.root.join(media_file_id)])",
+      "code": "FileUtils.rm_rf([Trickplay.root.join(media_file_id), Trickplay.legacy_root.join(media_file_id), Subtitles::Extractor.root.join(media_file_id)])",
       "render_path": null,
       "location": {
         "type": "method",
@@ -256,7 +256,7 @@
       "cwe_id": [
         22
       ],
-      "note": "False positive: the storage roots joined with an id that has just matched DerivedFiles::ID, a UUID, so it can't leave its folder."
+      "note": "False positive: the storage and cache roots joined with an id that has just matched DerivedFiles::ID, a UUID, so it can't leave its folder."
     },
     {
       "warning_type": "File Access",

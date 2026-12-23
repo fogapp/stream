@@ -15,7 +15,7 @@ COPY manual ./manual
 RUN cd frontend && npm run build
 
 # ---- Stage 2: base runtime ---------------------------------------------------
-FROM ruby:3.4.2-slim AS base
+FROM ruby:3.4.13-slim-bookworm AS base
 WORKDIR /rails
 
 # HTTP_WRITE_TIMEOUT=0: Thruster's default (30 s) cuts every response that

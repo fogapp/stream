@@ -13,7 +13,11 @@ RSpec.describe FogBackup::Restorer do
   let(:scratch) { Pathname(Dir.mktmpdir("restorer")) }
   let(:poster) { scratch.join("storage/artwork/poster.webp") }
 
-  before { allow(Rails).to receive(:root).and_return(scratch) }
+  before do
+    # fog always mounts `storage`; tar fails without it.
+    scratch.join("storage").mkpath
+    allow(Rails).to receive(:root).and_return(scratch)
+  end
   after { FileUtils.rm_rf(scratch) }
 
   def produce_and_stage!(as_v1: false)
