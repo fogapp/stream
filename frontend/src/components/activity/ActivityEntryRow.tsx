@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { ACTIVITY_SEVERITY_TONES } from "@/lib/activity";
 import { scalarChips } from "@/lib/chips";
 import { formatMillis } from "@/lib/numbers";
-import { absoluteTime, relativeTime } from "@/lib/time";
+import { absoluteTime, dayLabel, relativeTime } from "@/lib/time";
 import { Badge } from "@/components/ui/Badge";
 import { KeyValueChips } from "@/components/ui/KeyValueChips";
 import type { ActivityEntry } from "@/types";
@@ -57,13 +57,20 @@ export function ActivityEntryRow({
         <KeyValueChips entries={chips} className="mt-1" />
       </div>
       <time
-        className="shrink-0 text-xs text-muted"
+        className="shrink-0 text-right text-xs text-muted"
         dateTime={entry.created_at}
         title={absoluteTime(entry.created_at)}
       >
-        {timeStyle === "relative"
-          ? relativeTime(entry.created_at)
-          : new Date(entry.created_at).toLocaleTimeString()}
+        {timeStyle === "relative" ? (
+          relativeTime(entry.created_at)
+        ) : (
+          // The day over the time: a clock alone doesn't say whether it was
+          // today, and one line of both is too wide for a phone.
+          <>
+            <span className="block text-foreground">{dayLabel(entry.created_at)}</span>
+            <span className="block">{new Date(entry.created_at).toLocaleTimeString()}</span>
+          </>
+        )}
       </time>
     </div>
   );

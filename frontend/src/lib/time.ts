@@ -23,6 +23,29 @@ export function absoluteTime(value: string | null): string {
   return Number.isNaN(date.getTime()) ? "unknown" : date.toLocaleString();
 }
 
+/**
+ * Which day a timestamp fell on, in the viewer's zone: "Today", "Yesterday",
+ * then "Sat, Dec 19", with the year once it isn't this one. For beside a
+ * clock time, which alone doesn't say what day it was.
+ */
+export function dayLabel(value: string | null, now: Date = new Date()): string {
+  if (!value) return "never";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "unknown";
+  // Calendar days apart, not 24-hour spans: 11pm last night is "Yesterday" at
+  // 1am. Rounding absorbs the hour a daylight-saving change adds or takes.
+  const midnight = (day: Date) => new Date(day.getFullYear(), day.getMonth(), day.getDate()).getTime();
+  const daysAgo = Math.round((midnight(now) - midnight(date)) / 86_400_000);
+  if (daysAgo === 0) return "Today";
+  if (daysAgo === 1) return "Yesterday";
+  return date.toLocaleDateString(undefined, {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    year: date.getFullYear() === now.getFullYear() ? undefined : "numeric",
+  });
+}
+
 /** "in 2h", "in 3d" — when Stream will next try. Past values read as "now". */
 export function untilTime(value: string | null): string {
   if (!value) return "not scheduled";

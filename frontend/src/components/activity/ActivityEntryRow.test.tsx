@@ -78,6 +78,18 @@ describe("ActivityEntryRow", () => {
     expect(screen.queryByText("source_id:")).not.toBeInTheDocument();
   });
 
+  it("says which day the entry is from above its clock time", () => {
+    renderRow({ entry: entry({ created_at: new Date().toISOString() }) });
+    expect(screen.getByText("Today")).toBeInTheDocument();
+  });
+
+  it("names the day of an older entry", () => {
+    const created = new Date(Date.now() - 24 * 60 * 60_000);
+    renderRow({ entry: entry({ created_at: created.toISOString() }) });
+    expect(screen.getByText("Yesterday")).toBeInTheDocument();
+    expect(screen.getByText(created.toLocaleTimeString())).toBeInTheDocument();
+  });
+
   it("prints a relative time when asked", () => {
     renderRow({ entry: entry({ created_at: new Date(Date.now() - 5 * 60_000).toISOString() }), timeStyle: "relative" });
     expect(screen.getByText("5m ago")).toBeInTheDocument();
